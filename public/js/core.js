@@ -57,7 +57,7 @@ const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
-const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, presence: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, presence: {}, friendships: [], dms: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let db = null, auth = null, WANT_USERS = false;
@@ -208,6 +208,8 @@ function startShared(){
   add(db.doc('settings/promo').onSnapshot(s => { S.promoCodesPrivate = ((s.data() || {}).promoCodes) || {}; S.promoCodes = {...(S.promoCodesMain || {}), ...S.promoCodesPrivate}; notify(); }, dataErr));
   add(db.collection('stats').onSnapshot(s => { S.stats = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
   add(db.collection('presence').onSnapshot(s => { S.presence = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
+  add(db.collection('friendships').where('members', 'array-contains', ME.username).onSnapshot(s => { S.friendships = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
+  add(db.collection('dms').where('members', 'array-contains', ME.username).onSnapshot(s => { S.dms = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
   setOnline(isOnline(ME.username));
   const loadContacts = q => q.onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data(); }); notify(); }, dataErr);
   const loadSupport = q => q.onSnapshot(s => { S.support = s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => b.at - a.at); notify(); }, dataErr);
@@ -224,7 +226,7 @@ function startShared(){
     add(db.doc('private/' + ME.username).onSnapshot(s => { S.private = {[ME.username]: s.exists ? s.data() : {}}; if(ME && s.exists && s.data().matric) ME.matric = s.data().matric; notify(); }, dataErr));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; S.presence = {}; } }
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; S.presence = {}; S.friendships = []; S.dms = {}; } }
 if(typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if(!document.hidden && ME){ refreshMe(); notify(); } });
 if(typeof setInterval !== 'undefined') setInterval(() => { if(ME && isOnline(ME.username) && (typeof document === 'undefined' || !document.hidden)) setOnline(true); }, 5 * 60000);
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
@@ -330,6 +332,62 @@ async function verifySession(){
     return;
   }
   try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u && !u.suspended) setMe(u); else if(u && u.suspended && ME && ME.username === su) signOut(); } }catch(e){}
+}
+const pairIdOf = (a, b) => [String(a), String(b)].sort().join('~');
+const myFriendships = () => db ? (S.friendships || []) : lsGet('lazynile_friendships', []).filter(f => f.members && f.members.includes(ME.username));
+function friendState(uid){
+  if(!ME || uid === ME.username) return 'self';
+  const f = myFriendships().find(x => x.members && x.members.includes(uid));
+  if(!f) return 'none';
+  if(f.status === 'accepted') return 'friends';
+  return f.from === ME.username ? 'sent' : 'received';
+}
+async function sendFriendRequest(uid, name){
+  const pairId = pairIdOf(ME.username, uid), now = Date.now();
+  const doc = {members:pairId.split('~'), from:ME.username, to:uid, fromName:ME.name, toName:name || uid, status:'pending', at:now, updatedAt:now};
+  if(db){ await db.doc('friendships/' + pairId).set(doc); return; }
+  const a = lsGet('lazynile_friendships', []).filter(f => pairIdOf(f.members[0], f.members[1]) !== pairId); a.push(doc); lsSet('lazynile_friendships', a); notify();
+}
+async function acceptFriend(uid){
+  const pairId = pairIdOf(ME.username, uid);
+  if(db){ await db.doc('friendships/' + pairId).set({status:'accepted', updatedAt:Date.now()}, {merge:true}); return; }
+  const a = lsGet('lazynile_friendships', []), f = a.find(x => pairIdOf(x.members[0], x.members[1]) === pairId);
+  if(f){ f.status = 'accepted'; f.updatedAt = Date.now(); }
+  lsSet('lazynile_friendships', a); notify();
+}
+async function removeFriendship(uid){
+  const pairId = pairIdOf(ME.username, uid);
+  if(db){ await db.doc('friendships/' + pairId).delete(); return; }
+  lsSet('lazynile_friendships', lsGet('lazynile_friendships', []).filter(f => pairIdOf(f.members[0], f.members[1]) !== pairId)); notify();
+}
+function dmThreads(){ return db ? (S.dms || {}) : lsGet('lazynile_dms', {}); }
+function dmUnread(th){ if(!ME || !th || !th.lastBy || th.lastBy === ME.username) return false; return (th.lastAt || 0) > (((th.read || {})[ME.username]) || 0); }
+function dmWatch(pairId, cb){
+  if(!db){ const f = () => cb(lsGet('lazynile_dm_' + pairId, [])); chatSubs.add(f); f(); return () => chatSubs.delete(f); }
+  const unsub = db.doc('dms/' + pairId).collection('messages').orderBy('at').onSnapshot(s => cb(s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => a.at - b.at)), () => toast('Could not load the chat. Check your connection.'));
+  return typeof unsub === 'function' ? unsub : () => {};
+}
+async function dmSend(other, otherName, text){
+  const pairId = pairIdOf(ME.username, other), now = Date.now();
+  const m = {id:'m' + now.toString(36) + Math.random().toString(36).slice(2, 5), uid:ME.username, name:ME.name, at:now, text:String(text).slice(0, 2000)};
+  const members = pairId.split('~'), names = {};
+  names[members[0]] = members[0] === ME.username ? ME.name : otherName;
+  names[members[1]] = members[1] === ME.username ? ME.name : otherName;
+  if(db){
+    await db.doc('dms/' + pairId).set({members, names, lastText:m.text.slice(0, 120), lastAt:now, lastBy:ME.username}, {merge:true});
+    await db.doc('dms/' + pairId).collection('messages').doc(m.id).set(m);
+    return;
+  }
+  const list = lsGet('lazynile_dm_' + pairId, []); list.push(m); lsSet('lazynile_dm_' + pairId, list);
+  const th = lsGet('lazynile_dms', {});
+  th[pairId] = {...(th[pairId] || {}), members, names, lastText:m.text.slice(0, 120), lastAt:now, lastBy:ME.username, read:{...(((th[pairId] || {}).read) || {}), [ME.username]:now}};
+  lsSet('lazynile_dms', th);
+  chatSubs.forEach(f => f()); notify();
+}
+async function dmMarkRead(pairId){
+  if(db){ try{ await db.doc('dms/' + pairId).set({read:{[ME.username]:Date.now()}}, {merge:true}); }catch(_){} return; }
+  const th = lsGet('lazynile_dms', {});
+  if(th[pairId]){ th[pairId].read = {...(th[pairId].read || {}), [ME.username]:Date.now()}; lsSet('lazynile_dms', th); }
 }
 const chatSubs = new Set();
 const chatKey = oid => 'lazynile_chat_' + oid;

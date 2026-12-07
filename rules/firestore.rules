@@ -370,6 +370,50 @@ service cloud.firestore {
       allow delete: if isSelf(uid) || isAdmin();
     }
 
+    match /friendships/{pairId} {
+      allow read: if signedIn() && uname() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.from == uname()
+        && request.resource.data.to != uname()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] + '~' + request.resource.data.members[1] == pairId
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && request.resource.data.fromName.size() <= 80
+        && request.resource.data.toName.size() <= 80;
+      allow update: if signedIn()
+        && resource.data.to == uname()
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to;
+      allow delete: if signedIn() && uname() in resource.data.members;
+    }
+
+    match /dms/{pairId} {
+      allow read: if signedIn() && uname() in resource.data.members;
+      allow create: if signedIn()
+        && uname() in request.resource.data.members
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] + '~' + request.resource.data.members[1] == pairId
+        && get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted';
+      allow update: if signedIn()
+        && uname() in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastBy', 'read', 'names', 'members'])
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.lastText.size() <= 500;
+      allow delete: if isAdmin();
+      match /messages/{mid} {
+        allow read: if signedIn() && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members;
+        allow create: if signedIn()
+          && request.resource.data.uid == uname()
+          && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members
+          && get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted'
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000;
+      }
+    }
+
     match /presence/{uid} {
       allow get, list: if signedIn();
       allow create, update: if uid == uname()
@@ -387,14 +431,27 @@ service cloud.firestore {
         && request.resource.data.uid == uname()
         && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000;
       
-      allow update: if signedIn()
+      allow update: if (signedIn()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies'])
         && request.resource.data.replies.size() == resource.data.get('replies', []).size() + 1
         && request.resource.data.replies.size() <= 100
         && request.resource.data.replies[request.resource.data.replies.size() - 1].uid == uname()
-        && request.resource.data.replies[request.resource.data.replies.size() - 1].text.size() <= 1000;
+        && request.resource.data.replies[request.resource.data.replies.size() - 1].text.size() <= 1000)
+        || (signedIn()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
+        && request.resource.data.likes.size() <= 10000
+        && ((request.resource.data.likes.hasAll(resource.data.get('likes', []))
+             && uname() in request.resource.data.likes
+             && !(uname() in resource.data.get('likes', []))
+             && request.resource.data.likes.size() == resource.data.get('likes', []).size() + 1)
+            || (resource.data.get('likes', []).hasAll(request.resource.data.likes)
+             && !(uname() in request.resource.data.likes)
+             && uname() in resource.data.get('likes', [])
+             && request.resource.data.likes.size() == resource.data.get('likes', []).size() - 1)));
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
     }
 

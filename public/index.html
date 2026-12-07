@@ -64,7 +64,7 @@ function afterRender(ch){
   if(SHARE_TASK){ const el = document.getElementById('task-' + SHARE_TASK); if(el){ el.scrollIntoView({block:'center'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2800); SHARE_TASK = null; } }
   const app = $('#app');
   if(ch){
-    app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 8)));
+    app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 3)));
   }
   if('IntersectionObserver' in window){
     const io = new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ e.target.classList.add('in'); REVEALED.add(e.target.classList[0]); io.unobserve(e.target); } }), {threshold:.3});
@@ -101,21 +101,15 @@ function routeNote(){
     .map(([sp, n]) => `<p class="note ok">${ico('route')}<span>You are heading to <b>${esc(sp)}</b>. ${n} more open order${n > 1 ? 's' : ''} there.</span> <button class="btn sm" type="button" data-spotgo="${esc(sp)}">See them</button></p>`).join('');
 }
 const profileNote = () => ME && !ME.gender ? `<a class="note alert-link" href="#account">${ico('user')}<span>Add your gender on your Account page. Without it you cannot see inside-hostel tasks. <b>Open account</b></span>${ico('chevron-right')}</a>` : '';
-function openProfile(uid){
-  const last = sorted().find(x => x.runner && x.runner.uid === uid), nm = last ? last.runner.name : uid;
-  const t = strikesOf(uid), r = ratingOf(uid), ver = !!(last && last.runner.verified);
-  const revs = sorted().filter(x => x.runner && x.runner.uid === uid && x.review && x.review.text).slice(0, 5);
-  const el = $('#review'); showOv(el);
-  el.innerHTML = `<div class="chat-back" data-ask-close></div><div class="modal" role="dialog" aria-label="Courier profile"><h3>${esc(nm)}</h3>
-    <div class="price-row"><span>Student verification</span><b>${ver ? 'Verified' : 'Not verified yet'}</b></div>
-    <div class="price-row"><span>Rating</span><b>${r.n ? ico('star','fill') + ' ' + r.avg.toFixed(1) + ' (' + r.n + ')' : 'New courier'}</b></div>
-    <div class="price-row"><span>Deliveries completed</span><b>${t.done}</b></div>
-    <div class="price-row"><span>Cancelled after accepting</span><b>${t.cancels}</b></div>
-    <div class="price-row"><span>No-shows</span><b>${t.noshows}</b></div>
-    <h3>Recent reviews</h3>${revs.length ? revs.map(r => `<div class="price-row"><span>${starsStr(r.review.stars)}</span><b>“${esc(r.review.text)}”</b></div>`).join('') : '<p class="hint">No written reviews yet.</p>'}
-    <div class="cta-row"><button class="btn" data-ask-close>Close</button></div></div>`;
-  el.onclick = e => { if(e.target.closest('[data-ask-close]')) hideOv(el); };
+function openUserProfile(uid){
+  PROF_USER = uid;
+  if(CHAT.oid) closeChat(true, true);
+  if(DM.pairId) closeDM(true);
+  goPath('/profile/' + uid);
+  window.scrollTo(0, 0);
+  render();
 }
+const openProfile = uid => openUserProfile(uid);
 const payKey = () => 'lazynile_pay_' + (ME ? ME.username : 'x');
 const getPay = () => lsGet(payKey(), {});
 const setPay = v => lsSet(payKey(), {...getPay(), ...v});
@@ -311,6 +305,7 @@ function viewAccount(){
     <div class="price-row"><span>Your referral link</span><b><span class="num">${esc(location.origin + location.pathname)}?ref=${esc(ME.username)}</span></b></div>
     <div class="price-row"><span>Referrals</span><b id="refCount">…</b></div>
     <div><button class="btn sm" type="button" id="copyRef">Copy invite link</button></div></div>
+  ${friendsPanelHTML()}
   <div class="panel danger"><h3>Your data and account</h3>
     <p class="hint">Download everything we hold about you: your profile, your orders, your posts and your chat messages.</p>
     <div><button class="btn sm" type="button" id="dlData">Download my data (JSON)</button></div>
@@ -765,6 +760,7 @@ function bindBoard(){
     }catch(_){ toast('Could not accept. Try again.'); sb.disabled = false; sb.textContent = 'Accept and get message'; }
   };
 }
+let DM = {pairId:null, other:null, name:'', unsub:null};
 const CHAT = {oid:null, unsub:null, rec:null, stream:null, chunks:[], timer:null, t0:0, cancelled:false, shown:new Set()};
 const I_MIC = ico('mic');
 const fmtSec = s => Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
@@ -923,11 +919,13 @@ $('#chat').addEventListener('click', e => {
   if(e.target.closest('#cm-stop')){ CHAT.cancelled = false; if(CHAT.rec && CHAT.rec.state !== 'inactive') CHAT.rec.stop(); return; }
 });
 $('#chat').addEventListener('submit', async e => {
+  if(e.target.id !== 'cm-form') return;
   e.preventDefault();
-  const i = $('#cm-text'), text = i.value.trim(); if(!text) return;
+  const i = $('#cm-text'); if(!i) return;
+  const text = i.value.trim(); if(!text) return;
   i.value = ''; if(!(await sendMsg({type:'text', text}))) i.value = text;
 });
-document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ const lb = $('.lightbox'); lb ? lb.remove() : closeChat(true); } });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ const lb = $('.lightbox'); lb ? lb.remove() : closeChat(true); } else if(e.key === 'Escape' && DM.pairId) closeDM(); });
 const custChip = uid => { const r = custRatingOf(uid); return r.n ? `<span>${ico('star','fill')}<b>${r.avg.toFixed(1)}</b> as customer (${r.n})</span>` : ''; };
 const starsStr = n => '<span class="stars-s">' + [0,1,2,3,4].map(i => ico('star', i < n ? 'fill' : '')).join('') + '</span>';
 function ratingOf(uid){
@@ -1153,12 +1151,123 @@ function heroPreview(){
       <div class="actions" style="display:grid;gap:8px">${acts.join('')}</div>
     </aside>`;
 }
+function nameOfUser(uid){
+  const st = statsOf(uid); if(st && st.name) return st.name;
+  const o = S.orders.find(x => x.runner && x.runner.uid === uid); if(o) return o.runner.name;
+  const o2 = S.orders.find(x => x.uid === uid); if(o2) return o2.name;
+  const p = S.posts.find(x => x.uid === uid); if(p) return p.name;
+  const th = dmThreads()[pairIdOf(ME.username, uid)]; if(th && th.names && th.names[uid]) return th.names[uid];
+  return uid;
+}
+async function likePost(id, btn){
+  const p = S.posts.find(x => x.id === id); if(!p) return;
+  const liked = (p.likes || []).includes(ME.username);
+  if(btn && !liked) btn.classList.add('pop');
+  try{ await transactPost(id, c => { const l = c.likes || []; return {...c, likes: liked ? l.filter(u => u !== ME.username) : [...l, ME.username]}; }); }
+  catch(_){ toast('Could not update. Try again.'); }
+  render();
+}
+async function socialAct(kind, uid, msg){
+  try{
+    if(kind === 'send'){ await sendFriendRequest(uid, nameOfUser(uid)); toast('Friend request sent'); }
+    else if(kind === 'accept'){ await acceptFriend(uid); toast('You are now friends'); }
+    else { await removeFriendship(uid); toast(msg || 'Done'); }
+  }catch(_){ toast('Could not update. Try again.'); }
+  render();
+}
+function friendsPanelHTML(){
+  const fs = myFriendships();
+  if(!fs.length) return `<div class="panel"><h3>Friends</h3><p class="hint">Visit someone's profile and tap Add friend. Once you're friends, you can message each other directly.</p></div>`;
+  const incoming = fs.filter(f => f.to === ME.username && f.status === 'pending');
+  const sent = fs.filter(f => f.from === ME.username && f.status === 'pending');
+  const friends = fs.filter(f => f.status === 'accepted');
+  const row = (nm, u, acts) => `<div class="f-row"><span><button type="button" class="linkbtn" data-prof="${esc(u)}">${esc(nm)}</button> <small class="muted">@${esc(u)}</small></span><span>${acts}</span></div>`;
+  return `<div class="panel"><h3>Friends</h3>`
+    + incoming.map(f => row(f.fromName, f.from, `<button class="btn sm primary" type="button" data-faccept="${esc(f.from)}">Accept</button> <button class="btn sm" type="button" data-fdecline="${esc(f.from)}">Decline</button>`)).join('')
+    + sent.map(f => row(f.toName, f.to, `<span class="hint">Request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(f.to)}">Cancel</button>`)).join('')
+    + friends.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName; return row(nm, o, `<button class="btn sm" type="button" data-dm="${esc(o)}" data-dmname="${esc(nm)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(o)}">Remove</button>`); }).join('')
+    + (!friends.length ? '<p class="hint">No friends yet. Accept a request above, or send one from a profile.</p>' : '')
+    + `</div>`;
+}
+function dmListHTML(){
+  const fr = myFriendships().filter(f => f.status === 'accepted');
+  if(!fr.length) return '';
+  const ths = dmThreads();
+  const rows = fr.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName, th = ths[pairIdOf(ME.username, o)]; return {o, nm, th}; })
+    .sort((a, b) => ((b.th && b.th.lastAt) || 0) - ((a.th && a.th.lastAt) || 0));
+  return `<h2 style="font-size:1.1rem;margin:18px 0 10px">Friends</h2><div class="orders">${rows.map(({o, nm, th}) => `<article class="order dm-row" data-dm="${esc(o)}" data-dmname="${esc(nm)}" tabindex="0"><div class="o-top"><div class="o-item">${esc(nm)}${th && dmUnread(th) ? ' <span class="dot-u"></span>' : ''}</div><span class="hint">${th && th.lastAt ? ago(th.lastAt) : 'Say hello'}</span></div><div class="meta"><span>${th && th.lastText ? esc(th.lastText) : 'Tap to start chatting'}</span></div></article>`).join('')}</div>`;
+}
+function openDM(other, name){
+  if(!ME || other === ME.username) return;
+  if(CHAT.oid) closeChat(true, true);
+  closeDM(true);
+  const pairId = pairIdOf(ME.username, other);
+  DM = {pairId, other, name: name || nameOfUser(other), unsub:null};
+  const el = $('#chat'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-dm-close></div>
+  <section class="chat" role="dialog" aria-label="Chat with ${esc(DM.name)}">
+    <div class="chat-h">${avHTML(DM.name, '')}<div><b>${esc(DM.name)}</b><small>@${esc(other)}${isOnline(other) ? ' · Online now' : ''}</small></div><button class="icon-btn" type="button" data-dm-close aria-label="Close chat">${ico('x')}</button></div>
+    <div class="chat-list" id="dm-list"><p class="chat-empty">Say hello to ${esc(DM.name.split(' ')[0])}.</p></div>
+    <form class="chat-in" id="dm-form" autocomplete="off"><input id="dm-text" placeholder="Message" aria-label="Message" maxlength="2000"><button class="icon-btn send" type="submit" aria-label="Send message">${ico('send')}</button></form>
+  </section>`;
+  el.onclick = e => { if(e.target.closest('[data-dm-close]')) closeDM(); };
+  $('#dm-form').onsubmit = async e => { e.preventDefault(); const v = $('#dm-text').value.trim(); if(!v) return; $('#dm-text').value = ''; try{ await dmSend(other, DM.name, v); }catch(_){ toast('Could not send. Try again.'); } };
+  DM.unsub = dmWatch(pairId, ms => renderDMs(ms));
+  dmMarkRead(pairId);
+}
+function renderDMs(ms){
+  const list = $('#dm-list'); if(!list || !DM.pairId) return;
+  list.innerHTML = ms.length ? ms.map(m => `<div class="cm${m.uid === ME.username ? ' me' : ''}">${esc(m.text)}</div>`).join('') : `<p class="chat-empty">Say hello to ${esc(DM.name.split(' ')[0])}.</p>`;
+  list.scrollTop = list.scrollHeight;
+}
+function closeDM(silent){
+  if(DM.unsub){ try{ DM.unsub(); }catch(_){} DM.unsub = null; }
+  const el = $('#chat');
+  if(el && DM.pairId && !silent) hideOv(el);
+  if(el && DM.pairId) el.innerHTML = '';
+  DM.pairId = null;
+}
+function viewProfile(){
+  const uid = (pathSegs()[1] || PROF_USER || '').toLowerCase();
+  if(!uid) return pageHead('Profile', 'Who are you looking for?', '') + `<div class="panel"><p class="hint">Open a profile from a post, an order, or your friends list.</p></div>`;
+  if(uid === ME.username) return `<div class="panel"><h3>${esc(ME.name)}</h3><p class="hint">@${esc(ME.username)} · this is you. Manage your details in account settings.</p><div class="cta-row"><a class="btn sm" href="#account">Edit profile</a></div></div>` + friendsPanelHTML();
+  const st = statsOf(uid), fs = myFriendships().find(f => f.members.includes(uid));
+  const name = (st && st.name) || (fs ? (fs.from === uid ? fs.fromName : fs.toName) : nameOfUser(uid));
+  const oRun = S.orders.find(o => o.runner && o.runner.uid === uid), oCust = S.orders.find(o => o.uid === uid);
+  const av = (oRun && oRun.runner.av) || (oCust && oCust.av) || '';
+  const pres = presenceOf(uid), isRunner = pres ? pres.role === 'runner' : !!oRun;
+  const rating = isRunner ? ratingOf(uid) : custRatingOf(uid);
+  const done = doneCountOf(uid);
+  const revs = (isRunner ? S.orders.filter(o => o.runner && o.runner.uid === uid && o.review && o.review.text) : S.orders.filter(o => o.uid === uid && o.custReview && o.custReview.text)).slice(0, 5);
+  const posts = S.posts.filter(p => p.uid === uid).slice(0, 5);
+  const state = friendState(uid);
+  const acts = state === 'friends' ? `<button class="btn primary sm" type="button" data-dm="${esc(uid)}" data-dmname="${esc(name)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(uid)}">Remove friend</button>`
+    : state === 'sent' ? `<span class="hint">Friend request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(uid)}">Cancel</button>`
+    : state === 'received' ? `<button class="btn primary sm" type="button" data-faccept="${esc(uid)}">Accept friend</button> <button class="btn sm" type="button" data-fdecline="${esc(uid)}">Decline</button>`
+    : `<button class="btn primary sm" type="button" data-fadd="${esc(uid)}">${ico('user-check')}Add friend</button>`;
+  return `<div class="prof-hero panel">${avHTML(name, av, 'lg')}<div><h2 style="margin:0">${esc(name)}</h2><p class="muted">@${esc(uid)}${pres && isOnline(uid) ? ' <span class="on-dot"></span>Online now' : ''}</p>
+    <div class="meta" style="margin-top:6px"><span class="badge ${isRunner ? 'b-taken' : 'b-open'}">${isRunner ? 'Courier' : 'Customer'}</span>${oRun && oRun.runner.verified ? `<span class="vchip">${ico('user-check')}Verified student</span>` : ''}${isRunner && badgeOf(done) ? `<span class="cbadge">${badgeOf(done)}</span>` : ''}</div></div></div>
+  <div class="panel">
+    <div class="price-row"><span>${isRunner ? 'Courier rating' : 'Customer rating'}</span><b>${rating.n ? ico('star', 'fill') + ' ' + rating.avg.toFixed(1) + ' (' + rating.n + ' reviews)' : 'No ratings yet'}</b></div>
+    ${isRunner ? `<div class="price-row"><span>Deliveries completed</span><b>${done}</b></div>` : ''}
+    <div class="cta-row" style="margin-top:10px">${acts}</div>
+  </div>
+  ${revs.length ? `<div class="panel"><h3>Recent reviews</h3>${revs.map(o => { const r = isRunner ? o.review : o.custReview; return `<div class="price-row"><span>${starsStr(r.stars)}</span><b>“${esc(r.text)}”</b></div>`; }).join('')}</div>` : ''}
+  ${posts.length ? `<h2 style="font-size:1.1rem;margin:18px 0 10px">Posts</h2><div class="posts">${posts.map(postCard).join('')}</div>` : ''}`;
+}
+function bindProfile(){
+  const app = $('#app');
+  app.onclick = e => {
+    const t = e.target.closest('[data-toggle]'); if(t){ const id = t.dataset.toggle; OPENR.has(id) ? OPENR.delete(id) : OPENR.add(id); return render(); }
+    const d = e.target.closest('[data-delpost]'); if(d) confirmBox('Delete this post?', 'This cannot be undone.', 'Yes, delete', async () => { try{ await delPost(d.dataset.delpost); toast('Post deleted'); render(); }catch(_){ toast('Could not delete. Try again.'); } });
+  };
+}
 function viewChats(){
   const list = sorted().filter(canChat);
   const body = list.length ? `<div class="orders">${list.map(o => { const peer = o.uid === ME.username ? o.runner.name : o.name;
     return `<article class="order"><div class="o-top"><div class="o-item">${esc(peer)}</div>${bdg(o.status)}</div><div class="meta"><span>${esc(o.item)}</span><span>${esc(o.from)} → ${esc(o.to)}</span></div><div class="actions"><button class="btn primary sm" data-chat="${o.id}">Open chat${unread(o.id) ? ' <span class="dot-u"></span>' : ''}</button></div></article>`; }).join('')}</div>`
     : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No conversations yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Courier board</a></div></div>`;
-  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + body;
+  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + dmListHTML() + body;
 }
 function viewDash(){ return MODE() === 'runner' ? viewDashRunner() : viewDashReq(); }
 function viewDashRunner(){
@@ -1191,10 +1300,10 @@ const OPENR = new Set(); let POSTKIND = 'post';
 const PH = {post:'Share something with campus…', question:'Ask something, e.g. Is the print shop open today?'};
 function postCard(p){
   const rs = p.replies || [], open = OPENR.has(p.id), q = p.kind === 'question';
-  const replies = open ? `<div class="replies">${rs.map(r => `<div class="reply"><span class="av">${esc(initials(r.name))}</span><div><b>${esc(r.name)}</b> <small>${ago(r.at)}</small><p>${esc(r.text)}</p></div></div>`).join('')}<form class="reply-form" data-keep data-reply="${p.id}"><input maxlength="300" placeholder="${q ? 'Write an answer' : 'Write a reply'}" aria-label="Reply" required><button class="icon-btn send" type="submit" aria-label="Send reply">${ico('send')}</button></form></div>` : '';
-  return `<article class="post"><div class="post-h"><span class="av">${esc(initials(p.name))}</span><div><b>${esc(p.name)}</b><small>${ago(p.createdAt)}</small></div><span class="tagk ${q ? 'q' : ''}">${ico(q ? 'circle-help' : 'megaphone')}${q ? 'Question' : 'Post'}</span>${p.uid === ME.username ? `<button class="icon-btn sm" data-delpost="${p.id}" aria-label="Delete post">${ico('trash-2')}</button>` : ''}</div>
+  const replies = open ? `<div class="replies">${rs.map(r => `<div class="reply"><span class="av">${esc(initials(r.name))}</span><div><b><button type="button" class="linkbtn" data-prof="${esc(r.uid)}">${esc(r.name)}</button></b> <small>${ago(r.at)}</small><p>${esc(r.text)}</p></div></div>`).join('')}<form class="reply-form" data-keep data-reply="${p.id}"><input maxlength="300" placeholder="${q ? 'Write an answer' : 'Write a reply'}" aria-label="Reply" required><button class="icon-btn send" type="submit" aria-label="Send reply">${ico('send')}</button></form></div>` : '';
+  return `<article class="post"><div class="post-h"><span class="av">${esc(initials(p.name))}</span><div><b><button type="button" class="linkbtn" data-prof="${esc(p.uid)}">${esc(p.name)}</button></b><small>${ago(p.createdAt)}</small></div><span class="tagk ${q ? 'q' : ''}">${ico(q ? 'circle-help' : 'megaphone')}${q ? 'Question' : 'Post'}</span>${p.uid === ME.username ? `<button class="icon-btn sm" data-delpost="${p.id}" aria-label="Delete post">${ico('trash-2')}</button>` : ''}</div>
     <p class="post-t">${esc(p.text)}</p>
-    <div><button class="btn sm" data-toggle="${p.id}" aria-expanded="${open}">${ico('message-circle')}${rs.length ? rs.length + (rs.length > 1 ? (q ? ' answers' : ' replies') : (q ? ' answer' : ' reply')) : (q ? 'Answer' : 'Reply')}</button></div>${replies}</article>`;
+    <div><button class="btn sm like-btn${(p.likes || []).includes(ME.username) ? ' liked' : ''}" type="button" data-like="${p.id}" aria-label="Like this post">${ico('heart')}${(p.likes || []).length ? ' ' + p.likes.length : ''}</button> <button class="btn sm" data-toggle="${p.id}" aria-expanded="${open}">${ico('message-circle')}${rs.length ? rs.length + (rs.length > 1 ? (q ? ' answers' : ' replies') : (q ? ' answer' : ' reply')) : (q ? 'Answer' : 'Reply')}</button></div>${replies}</article>`;
 }
 function viewFeed(){
   const list = [...S.posts].sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
@@ -1311,15 +1420,16 @@ function updateTabbar(){
   const el = $('#tabbar'), mk = fx => items.map(([k,hh,l]) => { const on = cur === k, uc = unreadCount(); return `<a href="${hh}" ${on ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti${fx && on && TABP !== cur ? ' pop' : ''}">${TI[k] || TI.board}${k === 'board' && n ? `<em class="${fx ? bumpCls('tb', n) : ''}">${n}</em>` : ''}${k === 'chats' && uc ? `<em class="${fx ? bumpCls('tc', uc) : ''}">${uc}</em>` : ''}</span>${l}</a>`; }).join('');
   const sig = mk(false); if(el._sig === sig) return; el._sig = sig; el.style.setProperty('--n', items.length); el.innerHTML = mk(true); TABP = cur;
 }
-const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
+const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], profile:[viewProfile,bindProfile], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
 function route(){ const s = pathSegs()[0]; return views[s] ? s : 'home'; }
 const SECTIONS = ['how','services','pricing','faq'];
 let pendingChat = null;
+let PROF_USER = '';
 (function(){
   try{
     const pq = new URLSearchParams(location.search).get('p');
     if(pq && pq.charAt(0) === '/') history.replaceState({}, '', BASE + pq);
-    else { const h = location.hash.slice(1); if(h && !SECTIONS.includes(h) && views[h]) history.replaceState({}, '', BASE + '/' + h); }
+    else { const h = location.hash.slice(1); if(h && !SECTIONS.includes(h) && (views[h] || h.indexOf('profile/') === 0)){ if(h.indexOf('profile/') === 0) PROF_USER = h.slice(8); history.replaceState({}, '', BASE + '/' + h); } }
   }catch(_){}
   const segs = pathSegs();
   if(segs[0] === 'chat' && segs[1]) pendingChat = segs[1];
@@ -1357,7 +1467,7 @@ function render(){
   markNav();
   updateCount(); expiryReminders();
   app.onclick = app.onsubmit = null;
-  const changed = r !== LASTR; LASTR = r; if(changed && ME) refreshMe(); 
+  const changed = r !== LASTR; LASTR = r; if(changed && ME) refreshMe(); app.classList.remove('enter'); void app.offsetWidth; if(changed) app.classList.add('enter'); 
   const [v, b] = views[r];
   const full = r === 'home' || r === 'help';
   app.innerHTML = (S.announce ? `<p class="note banner" role="status">${ico('megaphone')}<span>${esc(S.announce)}</span></p>` : '') + v() + (full ? footerHTML() : `<footer class="mini"><span>© ${new Date().getFullYear()} NileDash</span><a href="#help">Help, terms and privacy</a></footer>`);
@@ -1370,7 +1480,7 @@ window.addEventListener('hashchange', () => {
     else if(!document.getElementById(h)) render();
     const el = document.getElementById(h); el && el.scrollIntoView(); return;
   }
-  if(h && views[h]) history.replaceState({}, '', BASE + '/' + h);
+  if(h && views[h]) history.replaceState({}, '', BASE + '/' + h); else if(h.indexOf('profile/') === 0){ PROF_USER = h.slice(8); history.replaceState({}, '', BASE + '/' + h); }
   pendingChat = null;
   if(CHAT.oid) closeChat(true, true);
   window.scrollTo(0,0); render();
@@ -1412,6 +1522,18 @@ render();
 renderAuth();
 $('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) logout(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if(b && ME) setMode(b.dataset.mode); });
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-prof],[data-fadd],[data-faccept],[data-fdecline],[data-fcancel],[data-funfriend],[data-dm],[data-like]');
+  if(!t || !ME) return;
+  if(t.dataset.prof) return openUserProfile(t.dataset.prof);
+  if(t.dataset.like) return likePost(t.dataset.like, t);
+  if(t.dataset.dm) return openDM(t.dataset.dm, t.dataset.dmname || '');
+  if(t.dataset.fadd) return socialAct('send', t.dataset.fadd);
+  if(t.dataset.faccept) return socialAct('accept', t.dataset.faccept);
+  if(t.dataset.fdecline) return socialAct('remove', t.dataset.fdecline, 'Request declined');
+  if(t.dataset.fcancel) return socialAct('remove', t.dataset.fcancel, 'Request cancelled');
+  if(t.dataset.funfriend) return socialAct('remove', t.dataset.funfriend, 'Friend removed');
+});
 document.addEventListener('click', e => {
   const pop = $('#menuPop'), btn = $('#menuBtn'); if(!pop) return;
   if(e.target.closest('#menuBtn')){ const open = pop.hidden; pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); return; }
