@@ -46,7 +46,10 @@ service cloud.firestore {
     // Get: self or admin. List (admin "Users"/verification queues): admin only.
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdmin();
-      allow list: if isAdmin();
+      // Admin lists all users; a signed-in user may list only accounts referred
+      // by them (for their referral count) — the query must constrain referredBy.
+      allow list: if isAdmin()
+        || (signedIn() && request.resource.data.get('referredBy', '') == uname());
       // Signup (createAccount): cannot pre-set privileged fields or admin role.
       allow create: if isSelf(userId)
         && request.resource.data.role in ['member', 'runner', 'requester']
@@ -64,7 +67,8 @@ service cloud.firestore {
             || request.resource.data.femaleStatus == 'pending')
         && (request.resource.data.get('vstatus', '') == resource.data.get('vstatus', '')
             || request.resource.data.vstatus == 'pending'));
-      allow delete: if isAdmin();
+      // Self-service account deletion (Account page) or admin moderation.
+      allow delete: if isAdmin() || isSelf(userId);
     }
 
     // ---- admins/{username} ------------------------------------------------
@@ -103,6 +107,13 @@ service cloud.firestore {
         && !('runner' in request.resource.data)
         && !('pin' in request.resource.data);
       allow update: if isAdmin()
+        // Group join/leave: any signed-in user may add/remove ONLY themselves
+        // in groupMembers, and only while the errand is still open.
+        || (signedIn()
+          && resource.data.status == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupMembers'])
+          && (uname() in request.resource.data.get('groupMembers', [])
+              || uname() in resource.data.get('groupMembers', [])))
         || (signedIn()
           && (resource.data.uid == uname()
             || (resource.data.get('runner', null) != null && resource.data.runner.uid == uname())
@@ -113,7 +124,7 @@ service cloud.firestore {
                .hasOnly(['status', 'fee', 'bumpedAt', 'bumps', 'dropLog', 'runner',
                          'pin', 'takenAt', 'firstTakenAt', 'claim', 'boughtAt', 'price',
                          'paid', 'received', 'reports', 'sos', 'custReview', 'review',
-                         'cut', 'doneAt'])
+                         'cut', 'doneAt', 'groupMembers', 'promoCode', 'promoDiscount'])
           // The 40% cut is fixed when the runner marks the order delivered;
           // nobody may rewrite it afterwards.
           && (request.resource.data.get('cut', resource.data.get('cut', 0)) == resource.data.get('cut', 0)
@@ -175,6 +186,25 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if signedIn() && request.resource.data.by == uname();
       allow update, delete: if isAdmin();
+    }
+
+    // ---- notifications/{uid}/items/{itemId} -------------------------------
+    // Written by Cloud Functions (Admin SDK bypasses these rules). The web
+    // inbox currently derives events client-side; these docs are the durable
+    // record for future push/sync. Owners may read (and mark read) their own.
+    match /notifications/{uid}/items/{itemId} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow update: if (isSelf(uid) || isAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if isAdmin();
+    }
+
+    // ---- stats/{id} -------------------------------------------------------
+    // Public counters maintained by Cloud Functions (e.g. total deliveries).
+    // Anyone may read the published numbers; only the backend writes them.
+    match /stats/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     // Everything else: denied by default.

@@ -180,6 +180,14 @@ function viewDash(){
     <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
     <div class="panel switch" style="display:flex;margin-bottom:8px"><div><h3>Promo: runners keep 100%</h3><p class="hint">Applies to deliveries marked done while it's on. Off means the usual 60/40 split.</p></div>
       <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
+    <div class="panel"><h3>Promo codes</h3><p class="hint">Percentage off the delivery fee for the customer (the runner still earns the full fee, so you absorb the discount). Usage is counted from orders automatically.</p>
+      ${Object.entries(S.promoCodes || {}).map(([code, c]) => { const used = S.orders.filter(o => o.promoCode === code).length; return `<div class="price-row"><span><b>${esc(code)}</b> · ${c.pct}% off · used ${used}${c.maxUses ? ' of ' + c.maxUses : ''}${c.expiresAt ? ' · until ' + new Date(c.expiresAt).toLocaleDateString('en-NG') : ''} · ${c.active === false ? '<span class="badge b-cancelled">Off</span>' : '<span class="badge b-done">On</span>'}</span><span><button class="btn sm" type="button" data-code-toggle="${esc(code)}">${c.active === false ? 'Enable' : 'Disable'}</button> <button class="btn sm" type="button" data-code-del="${esc(code)}">Delete</button></span></div>`; }).join('') || '<p class="hint">No codes yet.</p>'}
+      <form id="codeForm" novalidate><div class="grid2">
+        <label>Code<input id="pc-code" required autocapitalize="characters" placeholder="WELCOME10" maxlength="20"></label>
+        <label>% off<input id="pc-pct" required inputmode="numeric" placeholder="10"></label>
+        <label>Max uses <small>blank = unlimited</small><input id="pc-max" inputmode="numeric" placeholder="50"></label>
+        <label>Expires <small>optional</small><input id="pc-exp" type="date"></label>
+      </div><div><button class="btn primary sm" type="submit">Create code</button></div></form></div>
     <section class="admin-sec"><h2>Ledger</h2><div style="display:flex;gap:8px;margin-bottom:10px"><input id="search" style="flex:1" placeholder="Search orders, runners, places" value="${esc(q)}"><button class="btn" id="csvBtn" type="button">Export CSV</button></div>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Runner</th><th>Route</th><th class="n">Fee</th><th class="n">Runner 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each runner owes appear here.</p></div>'}</section>
     ${extras()}
     ${rr ? `<section class="admin-sec"><h2>By runner</h2><div class="tbl"><table style="min-width:420px"><thead><tr><th>Runner</th><th class="n">Orders</th><th class="n">Earned</th><th class="n">Owes</th></tr></thead><tbody>${rr}</tbody></table></div></section>` : ''}`;
@@ -195,6 +203,8 @@ function render(){
       const t = e.target.closest('button'); if(!t) return;
       try{
         if(t.id === 'promo') await setPromo(!S.promo);
+        if(t.dataset.codeToggle){ const codes = {...(S.promoCodes || {})}; const c = codes[t.dataset.codeToggle]; if(c){ c.active = c.active === false ? true : false; await setPromoCodes(codes); logAudit((c.active ? 'enabled' : 'disabled') + ' promo code', t.dataset.codeToggle); toast('Code ' + t.dataset.codeToggle + (c.active ? ' enabled' : ' disabled')); } }
+        if(t.dataset.codeDel){ const codes = {...(S.promoCodes || {})}; delete codes[t.dataset.codeDel]; await setPromoCodes(codes); logAudit('deleted promo code', t.dataset.codeDel); toast('Code deleted'); }
         if(t.id === 'csvBtn') csv();
         if(t.id === 'annClear') await setAnnounce('');
         if(t.dataset.settle){ await setSettled(t.dataset.settle, t.dataset.on === '1'); logAudit(t.dataset.on === '1' ? 'marked settlement received' : 'undid settlement', t.dataset.settle); }
@@ -220,6 +230,14 @@ function render(){
       e.preventDefault();
       try{
         if(e.target.id === 'annForm'){ await setAnnounce($('#ann').value.trim()); toast('Banner updated'); }
+        if(e.target.id === 'codeForm'){
+          const code = $('#pc-code').value.trim().toUpperCase(), pct = +$('#pc-pct').value, maxUses = +$('#pc-max').value || 0, exp = $('#pc-exp').value;
+          if(!/^[A-Z0-9-]{2,20}$/.test(code)) return toast('Code must be 2-20 letters, numbers or dashes.');
+          if(!(pct > 0 && pct <= 100)) return toast('Enter a percentage between 1 and 100.');
+          const codes = {...(S.promoCodes || {})};
+          codes[code] = {pct, maxUses, active:true, ...(exp ? {expiresAt:new Date(exp + 'T23:59:59').getTime()} : {})};
+          await setPromoCodes(codes); logAudit('created promo code', code, pct + '% off'); toast('Code ' + code + ' created');
+        }
         if(e.target.id === 'userForm'){
           const u = await getUser($('#u-name').value); if(!u) return toast('No user with that username.');
           if(u.role === 'admin') return toast("You can't suspend an admin.");

@@ -57,13 +57,13 @@ function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.pa
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
 
 /* ---------- data layer: shared db when available, else this browser only ---------- */
-const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, promo: false, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let db = null, auth = null, WANT_USERS = false;
 
 const local = {
-  load(){ const d = lsGet('lazynile', {}); S.orders = d.orders || []; S.settled = d.settled || {}; S.posts = d.posts || []; S.promo = !!d.promo; S.announce = d.announce || ''; S.audit = d.audit || []; },
+  load(){ const d = lsGet('lazynile', {}); S.orders = d.orders || []; S.settled = d.settled || {}; S.posts = d.posts || []; S.promo = !!d.promo; S.promoCodes = d.promoCodes || {}; S.announce = d.announce || ''; S.audit = d.audit || []; },
   patch(p){ lsSet('lazynile', {...lsGet('lazynile', {}), ...p}); }
 };
 async function putOrder(o){
@@ -153,12 +153,18 @@ async function setSettled(id, on){
   local.patch({settled: S.settled}); notify();
 }
 async function setPromo(on){
-  if(db){ await db.doc('settings/main').set({promo: on, announce: S.announce}); return; }
+  if(db){ await db.doc('settings/main').set({promo: on, announce: S.announce}, {merge:true}); return; }
   S.promo = on; local.patch({promo: on}); notify();
 }
 async function setAnnounce(t){
-  if(db){ await db.doc('settings/main').set({promo: S.promo, announce: t}); return; }
+  if(db){ await db.doc('settings/main').set({promo: S.promo, announce: t}, {merge:true}); return; }
   S.announce = t; local.patch({announce: t}); notify();
+}
+/* promo codes live on the same settings doc ({CODE:{pct,maxUses,active,expiresAt}}):
+   merge-sets above preserve them. S.promoCodes is filled by the settings listener. */
+async function setPromoCodes(codes){
+  if(db){ await db.doc('settings/main').set({promoCodes: codes}, {merge:true}); S.promoCodes = codes; notify(); return; }
+  S.promoCodes = codes; local.patch({promoCodes: codes}); notify();
 }
 async function initData(){
   try{
@@ -176,7 +182,7 @@ async function initData(){
     return;
   }
   S.mode = 'shared'; S.ready = true;
-  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; notify(); }, dataErr);
+  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; S.promoCodes = d.promoCodes || {}; notify(); }, dataErr);
 }
 
 /* ---------- live listeners: started after sign-in, stopped on sign-out ---------- */
@@ -250,7 +256,7 @@ function watchUsers(){
   const f = () => { const all = lsGet('lazynile_users', {}); S.users = Object.entries(all).map(([k,v]) => ({...v, username:k})); };
   f(); window.addEventListener('storage', () => { f(); notify(); });
 }
-const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || []});
+const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', email:u.email || '', referredBy:u.referredBy || ''});
 function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); startShared(); onAuth(); }
 /* pull the latest flags (admin approvals, suspension) into the open session */
 async function refreshMe(){
@@ -280,12 +286,16 @@ async function createAccount(d, role){
   const un = d.username.trim().toLowerCase();
   if(!d.name.trim()) throw new Error('Enter your full name.');
   if(!/^[0-9+\s-]{7,16}$/.test(d.phone.trim())) throw new Error('Enter a valid phone number.');
+  if(d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email.trim())) throw new Error('Enter a valid email address, or leave it blank.');
   if(!/^[a-z0-9_.-]{3,24}$/.test(un)) throw new Error('Username must be 3 to 24 letters, numbers, dots, dashes or underscores.');
   if(role !== 'admin' && !['female','male'].includes(d.gender)) throw new Error('Select your gender. It is used to keep female hostels safe.');
   if(d.password.length < 6) throw new Error('Password must be at least 6 characters.');
   if(d.password !== d.confirm) throw new Error('The two passwords do not match.');
   if(!auth && await getUser(un)) throw new Error('That username is taken. Try another.');
   const prof = {name:d.name.trim(), phone:d.phone.trim(), gender: d.gender || '', avatar: d.avatar || '', createdAt: Date.now()};
+  if(d.email && d.email.trim()) prof.email = d.email.trim(); /* optional real email — used only for delivery-receipt emails */
+  const refBy = String(lsGet('lazynile_ref', '') || '').toLowerCase(); /* ?ref=<username> invite link captured on landing */
+  if(/^[a-z0-9_.-]{3,24}$/.test(refBy) && refBy !== un) prof.referredBy = refBy;
   if(auth){
     try{ await auth.createUserWithEmailAndPassword(un + EMAIL_DOMAIN, d.password); }
     catch(e){ throw new Error(e.code === 'auth/email-already-in-use' ? 'That username is taken. Try another.' : e.code === 'auth/network-request-failed' ? 'No connection. Check your internet and try again.' : 'Could not create the account. Try again.'); }
@@ -397,4 +407,115 @@ async function ensureContact(o){
 /* ---------- PWA: register the service worker (app-shell caching / offline) ---------- */
 if('serviceWorker' in navigator){
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
+
+/* ---------- board search/filter/sort (pure, unit-tested) ---------- */
+function boardQuery(list, o){
+  o = o || {};
+  let out = [...list];
+  const q = String(o.q || '').trim().toLowerCase();
+  if(q) out = out.filter(x => [x.item, x.name, x.from, x.from2, x.to, x.room, x.notes].join(' ').toLowerCase().includes(q));
+  const mf = +o.minFee || 0;
+  if(mf) out = out.filter(x => x.fee >= mf);
+  if(o.sort === 'fee-desc') out.sort((a, b) => b.fee - a.fee);
+  else if(o.sort === 'fee-asc') out.sort((a, b) => a.fee - b.fee);
+  else if(o.sort === 'newest') out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return out;
+}
+
+/* ---------- popular items (menu-lite: derived from real orders) ---------- */
+function popularItems(orders, limit){
+  const m = new Map();
+  (orders || []).forEach(o => {
+    if(!o.item || !o.from) return;
+    const k = o.item.trim().toLowerCase() + '|' + o.from;
+    const e = m.get(k) || {item:o.item.trim(), from:o.from, count:0};
+    e.count++; m.set(k, e);
+  });
+  return [...m.values()].sort((a, b) => b.count - a.count).slice(0, limit || 6);
+}
+
+/* ---------- location sharing links (no Maps API key needed) ---------- */
+const mapsLink = (lat, lng) => 'https://www.google.com/maps/search/?api=1&query=' + (+lat).toFixed(6) + ',' + (+lng).toFixed(6);
+function osmEmbed(lat, lng){
+  lat = +lat; lng = +lng;
+  const d = 0.01;
+  return 'https://www.openstreetmap.org/export/embed.html?bbox=' + (lng-d) + '%2C' + (lat-d) + '%2C' + (lng+d) + '%2C' + (lat+d) + '&layer=mapnik&marker=' + lat + '%2C' + lng;
+}
+
+/* ---------- group errands: fee split maths ---------- */
+function groupShare(o){
+  const members = (o && o.groupMembers) || [];
+  const payable = Math.max(0, (o ? o.fee : 0) - (o && o.promoDiscount ? o.promoDiscount : 0));
+  return {members, count: members.length + 1, perPerson: Math.round(payable / (members.length + 1))};
+}
+
+/* ---------- promo codes ---------- */
+/* codeObj: {pct, maxUses, uses?, active, expiresAt}; redemptions counted from orders by the caller.
+   The discount comes off the fee the CUSTOMER pays; the runner still earns the full fee
+   (the platform absorbs it), so `cut` stays based on o.fee. Returns null when not usable. */
+function promoDiscount(codeObj, fee, redemptions, now){
+  if(!codeObj || codeObj.active === false) return null;
+  if(codeObj.expiresAt && now > codeObj.expiresAt) return null;
+  if(codeObj.maxUses > 0 && (redemptions || 0) >= codeObj.maxUses) return null;
+  const pct = Math.min(100, Math.max(0, +codeObj.pct || 0));
+  if(!pct) return null;
+  let amount = Math.round(fee * pct / 100);
+  amount = Math.min(amount, Math.max(0, fee - 100)); /* never make the fee negative or zero */
+  return amount > 0 ? {pct, amount} : null;
+}
+
+/* ---------- notification inbox (derived client-side from live order data) ----------
+   No extra collection and no server needed: events are recomputed from the orders
+   the user already receives. Read state is per-browser localStorage. */
+function deriveNotifs(me, orders, settled, now){
+  if(!me || !me.username) return [];
+  now = now || Date.now();
+  settled = settled || {};
+  const out = [];
+  const mySpots = new Set();
+  (orders || []).forEach(o => { if(o.runner && o.runner.uid === me.username && o.status === 'taken'){ mySpots.add(o.from); if(o.from2) mySpots.add(o.from2); } });
+  (orders || []).forEach(o => {
+    const mine = o.uid === me.username, myRun = !!(o.runner && o.runner.uid === me.username);
+    if(mine){
+      if(o.takenAt && o.runner) out.push({key:'accepted:' + o.id + ':' + o.takenAt, at:o.takenAt, type:'accepted', oid:o.id, title:'Runner accepted your errand', body:(o.runner.name || 'A runner') + ' is on the way to ' + o.from + (o.runner.eta ? ' · ETA ' + o.runner.eta : '')});
+      if(o.price && o.price.confirmedAt) out.push({key:'priceok:' + o.id + ':' + o.price.confirmedAt, at:o.price.confirmedAt, type:'price', oid:o.id, title:'Price confirmed', body:'You confirmed ' + naira(o.price.amount) + ' for ' + o.item});
+      if(o.boughtAt) out.push({key:'bought:' + o.id + ':' + o.boughtAt, at:o.boughtAt, type:'bought', oid:o.id, title:'Item bought', body:(o.runner ? o.runner.name : 'Your runner') + ' is on the way to you with ' + o.item});
+      if(o.doneAt) out.push({key:'done:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'done', oid:o.id, title:'Delivered', body:o.item + ' was delivered' + (o.review ? '' : ' — leave your runner a review')});
+      (o.reports || []).forEach((r, i) => {
+        if(r.by !== me.username) return;
+        const h = (r.history || []).filter(x => x.by !== me.username).pop();
+        if(h) out.push({key:'report:' + o.id + ':' + i + ':' + h.at, at:h.at, type:'report', oid:o.id, title:'Report update: ' + (CASE[h.status] || h.status), body:o.item + (h.amount ? ' · refund ' + naira(h.amount) : '')});
+      });
+    }
+    if(myRun){
+      if(o.price && o.price.at && !o.price.confirmedAt && o.status === 'taken') out.push({key:'pricewait:' + o.id + ':' + o.price.msgId, at:o.price.at, type:'pricewait', oid:o.id, title:'Waiting for price confirmation', body:'You sent ' + naira(o.price.amount) + ' for ' + o.item});
+      if(o.paid && o.paid.at && !o.received) out.push({key:'paid:' + o.id + ':' + o.paid.at, at:o.paid.at, type:'paid', oid:o.id, title:'Customer paid', body:'Confirm receipt for ' + o.item + ' when the money lands'});
+      if(o.status === 'done' && o.doneAt && cutFor(o) > 0 && !settled[o.id]) out.push({key:'settle:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'settle', oid:o.id, title:'Settlement due', body:'You owe LaZy Nile ' + naira(cutFor(o)) + ' for ' + o.item});
+      if(o.status === 'open') {} /* runner can't be runner of an open order */
+    }
+    if(!mine && !myRun && o.status === 'open' && o.urgent && isDue(o) && !isExpired(o) && canTake(o, me) && waitedMs(o) >= URGENT_NUDGE_MS && (mySpots.has(o.from) || (o.from2 && mySpots.has(o.from2))))
+      out.push({key:'urgent:' + o.id + ':' + (o.bumpedAt || o.createdAt || 0), at:o.bumpedAt || o.createdAt || 0, type:'urgent', oid:o.id, title:'Urgent errand waiting', body:o.item + ' · ' + o.from + ' → ' + o.to});
+  });
+  return out.sort((a, b) => b.at - a.at).slice(0, 50);
+}
+const notifReadKey = () => 'lazynile_notifs_read_' + (ME ? ME.username : 'x');
+const notifReadMap = () => lsGet(notifReadKey(), {});
+const unreadNotifs = list => (list || []).filter(n => !notifReadMap()[n.key]);
+function markNotifRead(key){ const m = notifReadMap(); m[key] = Date.now(); lsSet(notifReadKey(), m); }
+function markAllNotifsRead(list){ const m = notifReadMap(); (list || []).forEach(n => { m[n.key] = Date.now(); }); lsSet(notifReadKey(), m); }
+
+/* ---------- privacy export assembly (pure) ---------- */
+function collectMyData(userDoc, orders, posts, messagesByOrder){
+  const u = {...(userDoc || {})};
+  delete u.hash; delete u.salt; /* never export password material, even in local mode */
+  const flat = [];
+  Object.entries(messagesByOrder || {}).forEach(([oid, msgs]) => (msgs || []).forEach(m => flat.push({oid, ...m})));
+  return {
+    exportedAt: new Date().toISOString(),
+    profile: u,
+    orders: orders || [],
+    posts: posts || [],
+    messages: flat.sort((a, b) => (a.at || 0) - (b.at || 0))
+  };
 }
