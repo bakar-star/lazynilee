@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>LaZy Nile Admin</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head><body>
+<header><div class="bar">
+  <a class="logo" href="admin.html"><span id="logoMark"></span><span>LaZy Nile<small>Admin</small></span></a>
+  <nav class="adminnav" aria-label="Admin"><a href="index.html"><span id="backIc"></span>Back to site</a></nav>
+  <div class="auth" id="auth"></div>
+</div></header>
+<main class="wrap" id="app"></main>
+<div id="toast" class="toast" hidden role="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="icons.js"></script>
+<script src="core.js"></script>
+<script>
+$('#logoMark').innerHTML = LOGO; $('#backIc').outerHTML = ico('arrow-left');
+let adminExists = false;
+
+async function checkAdmin(){
+  try{
+    if(db) return (await db.doc('admins/_first').get()).exists;
+    else if(lsGet('lazynile_admin', null)) return true;
+    const legacy = await getUser('admin');
+    return !!(legacy && legacy.role === 'admin');
+  }catch(e){ return false; }
+}
+async function markAdmin(username){
+  if(db){ const b = db.batch(); b.set(db.doc('admins/_first'), {username, at: Date.now()}); b.set(db.doc('admins/' + username), {at: Date.now()}); await b.commit(); await patchUser(username, {role:'admin'}); await refreshMe(); }
+  else lsSet('lazynile_admin', {username, at: Date.now()});
+}
+
+function renderAuth(){
+  $('#auth').innerHTML = ME ? `<span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">${ico('log-out')}Log out</button>` : '';
+}
+onAuth = () => { renderAuth(); render(); };
+
+function viewSetup(){
+  return pageHead('First-time setup', 'Create the admin account', 'No admin exists yet. The account you create here can see settlements and control promos. Do this before sharing the link.') + `<div class="panel" style="max-width:720px"><form id="setupForm" novalidate>
+    <p class="note" id="authErr" role="alert" hidden></p>
+    <div class="grid2">
+      <label>Full name<input id="a-name" autocomplete="name" required></label>
+      <label>Phone number<input id="a-phone" inputmode="tel" autocomplete="tel" required></label>
+      <label>Username<input id="a-user" autocomplete="username" autocapitalize="none" required></label><span></span>
+      <label>Password <small>At least 6 characters</small><input id="a-pass" type="password" autocomplete="new-password" required></label>
+      <label>Confirm password<input id="a-conf" type="password" autocomplete="new-password" required></label>
+    </div>
+    <div class="cta-row"><button class="btn primary lg" type="submit">Create admin account</button></div></form></div>`;
+}
+function viewLogin(){
+  const wrong = ME && ME.role !== 'admin';
+  return pageHead('Admins only', 'Admin sign in', 'The settlement ledger is for the LaZy Nile team.') + `<div class="panel" style="max-width:520px"><form id="loginForm" novalidate>
+    ${wrong ? `<p class="note">You are signed in as ${esc(ME.name)}, who is not an admin. Sign in with an admin account below.</p>` : ''}
+    <p class="note" id="authErr" role="alert" hidden></p>
+    <label>Username<input id="l-user" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password<input id="l-pass" type="password" autocomplete="current-password" required></label>
+    <div class="cta-row"><button class="btn primary lg" type="submit">Sign in</button></div></form></div>`;
+}
+let q = '';
+const matches = o => !q || [o.item, o.name, o.from, o.to, o.runner && o.runner.name].join(' ').toLowerCase().includes(q.toLowerCase());
+function csv(){
+  const rows = [['Date','Runner','From','To','Fee','Runner share','LaZy share','Settled']].concat(sorted().filter(o => o.status === 'done').map(o => [new Date(o.doneAt||o.createdAt).toISOString().slice(0,10), o.runner?.name||'', o.from, o.to, o.fee, o.fee-cutFor(o), cutFor(o), S.settled[o.id] ? 'yes' : 'no']));
+  const t = rows.map(r => r.map(x => '"' + String(x).replace(/"/g,'""') + '"').join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], {type:'text/csv'})); a.download = 'lazynile-ledger.csv'; a.click();
+}
+const dayMs = 864e5, avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const med = a => { if(!a.length) return 0; const b = [...a].sort((x, y) => x - y), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+function analytics(){
+  const all = sorted(), done = all.filter(o => o.status === 'done');
+  /* revenue */
+  const gross = done.reduce((x, o) => x + o.fee, 0), lazy = done.reduce((x, o) => x + cutFor(o), 0);
+  const settledAmt = done.filter(o => S.settled[o.id]).reduce((x, o) => x + cutFor(o), 0);
+  const days = Array.from({length:7}, (_, i) => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - (6 - i)); return d; });
+  const rev = days.map(d => { const a = d.getTime(), x = done.filter(o => { const t = o.doneAt || o.createdAt; return t >= a && t < a + dayMs; }); return {d, n:x.length, fees:x.reduce((y, o) => y + o.fee, 0)}; });
+  const mx = Math.max(1, ...rev.map(r => r.fees));
+  const bars = rev.map(r => `<div class="bar-row wide"><span>${r.d.toLocaleDateString('en-NG', {weekday:'short', day:'numeric'})}</span><div class="bar-t"><i style="width:${r.fees ? Math.max(4, r.fees / mx * 100) : 0}%"></i></div><b>${naira(r.fees)}</b></div>`).join('');
+  /* customers */
+  const byC = {}; done.forEach(o => { (byC[o.uid] ||= {name:o.name, n:0, spent:0}).n++; byC[o.uid].spent += o.fee; });
+  const custs = Object.values(byC), repeat = custs.filter(c => c.n >= 2), everOrdered = new Set(all.map(o => o.uid)).size;
+  const top = [...repeat].sort((a, b) => b.n - a.n).slice(0, 5).map(c => `<div class="price-row"><span>${esc(c.name)}</span><b>${c.n} orders · ${naira(c.spent)}</b></div>`).join('');
+  /* speed */
+  const acc = all.map(o => { const t = o.firstTakenAt || o.takenAt; return t && o.createdAt ? t - o.createdAt : null; }).filter(x => x !== null && x >= 0);
+  const del = done.filter(o => o.takenAt && o.doneAt).map(o => o.doneAt - o.takenAt);
+  const fast = acc.filter(x => x <= 10 * 60000).length;
+  /* funnel */
+  const cancelled = all.filter(o => o.status === 'cancelled').length, expired = all.filter(isExpired).length, openNow = all.filter(o => o.status === 'open' && !isExpired(o)).length;
+  const closed = done.length + cancelled + expired, reposted = all.filter(o => o.bumps).length;
+  const drops = all.reduce((x, o) => x + (o.dropLog || []).length, 0);
+  return `<section class="admin-sec"><h2>Analytics</h2>
+    <div class="stats">${stat(naira(gross), 'Delivery fees (done)')}${stat(naira(lazy), 'LaZy Nile revenue')}${stat(naira(lazy - settledAmt), 'Revenue not yet collected')}${stat(done.length ? naira(gross / done.length) : '—', 'Average fee')}</div>
+    <div class="two"><div class="panel"><h3>Fees, last 7 days</h3>${bars}</div>
+    <div class="panel"><h3>Customers</h3><div class="price-row"><span>Customers who ordered</span><b>${everOrdered}</b></div><div class="price-row"><span>With a delivered order</span><b>${custs.length}</b></div><div class="price-row"><span>Repeat customers (2+ deliveries)</span><b>${repeat.length}${custs.length ? ' · ' + Math.round(repeat.length / custs.length * 100) + '%' : ''}</b></div>${top ? '<h3 style="margin-top:10px">Most loyal</h3>' + top : '<p class="hint">No repeat customers yet.</p>'}</div></div>
+    <div class="two" style="margin-top:14px"><div class="panel"><h3>Speed</h3><div class="price-row"><span>Average time to accept</span><b>${acc.length ? durFmt(avg(acc)) : '—'}</b></div><div class="price-row"><span>Median time to accept</span><b>${acc.length ? durFmt(med(acc)) : '—'}</b></div><div class="price-row"><span>Accepted within 10 min</span><b>${acc.length ? Math.round(fast / acc.length * 100) + '%' : '—'}</b></div><div class="price-row"><span>Average accept to delivered</span><b>${del.length ? durFmt(avg(del)) : '—'}</b></div></div>
+    <div class="panel"><h3>Order outcomes</h3><div class="price-row"><span>Delivered</span><b>${done.length}</b></div><div class="price-row"><span>Cancelled</span><b>${cancelled}</b></div><div class="price-row"><span>Expired with no runner</span><b>${expired}</b></div><div class="price-row"><span>Open right now</span><b>${openNow}</b></div><div class="price-row"><span>Completion rate</span><b>${closed ? Math.round(done.length / closed * 100) + '%' : '—'}</b></div><div class="price-row"><span>Reposted or bumped</span><b>${reposted}</b></div><div class="price-row"><span>Runner cancellations and no-shows</span><b>${drops}</b></div></div></div></section>`;
+}
+const dupMatric = u => u.matric ? S.users.filter(x => x.username !== u.username && String(x.matric || '').toUpperCase() === String(u.matric).toUpperCase()) : [];
+const vBadge = u => u.vstatus === 'verified' ? '<span class="badge b-done">Verified</span>' : u.vstatus === 'pending' ? '<span class="badge b-open">Pending</span>' : u.vstatus === 'rejected' ? '<span class="badge b-cancelled">Rejected</span>' : '<span class="badge">Not submitted</span>';
+function queues(){
+  const pend = S.users.filter(u => u.vstatus === 'pending');
+  const vq = pend.map(u => { const d = dupMatric(u); return `<div class="q"><div class="q-h"><b>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></b>${vBadge(u)}</div>
+    <div class="meta"><span>Phone: <b>${esc(u.phone)}</b></span><span>Gender: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(u.matric || '—')}</b></span></div>
+    ${d.length ? `<p class="note bad">The same matric number is on ${d.map(x => '@' + esc(x.username)).join(', ')}. Check before approving.</p>` : ''}
+    ${u.idPhoto ? `<img class="idthumb" src="${esc(u.idPhoto)}" alt="Student ID submitted by ${esc(u.name)}">` : '<p class="hint">No ID photo attached.</p>'}
+    <div class="actions"><button class="btn primary sm" data-vok="${esc(u.username)}">${ico('check')}Verify</button><button class="btn sm" data-vno="${esc(u.username)}">${ico('x')}Reject</button></div></div>`; }).join('');
+  const fp = S.users.filter(u => u.femaleStatus === 'pending'), fa = S.users.filter(u => u.femaleStatus === 'approved');
+  const fq = fp.map(u => `<div class="q"><div class="q-h"><b>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></b>${vBadge(u)}</div>
+    <div class="meta"><span>Gender on signup: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(u.matric || '—')}</b></span></div>
+    ${u.gender !== 'female' ? '<p class="note bad">This account did not say female at signup, so it cannot be cleared.</p>' : u.vstatus !== 'verified' ? '<p class="note">Not student-verified yet. Verify the matric number first.</p>' : ''}
+    <div class="actions"><button class="btn primary sm" data-fok="${esc(u.username)}" ${u.gender !== 'female' ? 'disabled' : ''}>${ico('check')}Clear for female hostels</button><button class="btn sm" data-fno="${esc(u.username)}">${ico('x')}Decline</button></div></div>`).join('');
+  const fl = fa.map(u => `<div class="price-row"><span>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></span><button class="btn sm" data-frev="${esc(u.username)}">Revoke</button></div>`).join('');
+  return `<section class="admin-sec"><h2>Runner verification${pend.length ? ' (' + pend.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Check the matric number against the student record, then verify. ${S.users.filter(u => u.vstatus === 'verified').length} verified so far.${REQUIRE_VERIFIED ? '' : ' Verification is optional for now. Set REQUIRE_VERIFIED to true in core.js to make it a must.'}</p>${vq ? `<div class="queue">${vq}</div>` : '<div class="empty"><p>Nobody is waiting for verification.</p></div>'}</section>
+  <section class="admin-sec"><h2>Female hostel clearance${fp.length ? ' (' + fp.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Only approved female runners see inside-hostel orders for female hostels.</p>${fq ? `<div class="queue">${fq}</div>` : '<div class="empty"><p>No clearance requests.</p></div>'}${fl ? `<div class="panel" style="margin-top:12px"><h3>Cleared runners (${fa.length})</h3>${fl}</div>` : ''}</section>`;
+}
+function sosPanel(){
+  const rows = sorted().flatMap(o => (o.sos || []).map((s, i) => ({o, s, i}))).filter(x => !x.s.resolvedAt).sort((p, q) => q.s.at - p.s.at);
+  if(!rows.length) return '';
+  return `<section class="admin-sec"><h2>SOS alerts (${rows.length})</h2>${rows.map(({o, s, i}) => { const sp = ((S.users.find(u => u.username === s.by)) || {}).phone || ''; return `<div class="rep warn"><b>${esc(s.name)} (@${esc(s.by)}) feels unsafe · ${esc(sp)}</b><small>${ago(s.at)} · ${esc(o.item)} · ${esc(o.from)} to ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''} · Customer: ${esc(o.name)} ${esc(phoneOf(o))} · Runner: ${o.runner ? esc(o.runner.name) + ' ' + esc(o.runner.phone) : 'none'}</small><div class="actions"><a class="btn sm" href="tel:${esc(sp)}">${ico('phone')}Call</a><button class="btn sm" data-sosdone="${o.id}" data-i="${i}">${ico('check')}Mark handled</button></div></div>`; }).join('')}</section>`;
+}
+function auditPanel(){
+  const rows = (S.audit || []).slice(0, 50).map(e => `<tr><td>${new Date(e.at).toLocaleString('en-NG', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'})}</td><td>@${esc(e.by)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td><td>${esc(e.detail)}</td></tr>`).join('');
+  return `<section class="admin-sec"><h2>Audit log</h2><p class="hint" style="margin-bottom:10px">Who approved, suspended, refunded or settled what, and when. Last 50 actions.</p>${rows ? `<div class="tbl"><table style="min-width:640px"><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><p>No actions logged yet.</p></div>'}</section>`;
+}
+function reportsAndRunners(){
+  const all = sorted(), ur = Object.fromEntries(S.users.map(u => [u.username, u]));
+  const list = all.flatMap(o => (o.reports || []).map((r, i) => ({...r, o, i}))).sort((a, b) => b.at - a.at);
+  const agt = r => r.against || (r.by === r.o.uid ? (r.o.runner && r.o.runner.uid) : r.o.uid) || '';
+  const cnt = {}; list.forEach(r => { const a = agt(r); if(a) cnt[a] = (cnt[a] || 0) + 1; });
+  const reps = list.map(r => { const a = agt(r), u = ur[a], t = a ? strikesOf(a) : null;
+    return `<div class="rep ${['refunded','closed'].includes(caseStatus(r)) ? 'done' : ''} ${t && t.strikes >= STRIKE_WARN ? 'warn' : ''}"><b><span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span> ${esc(r.text)}</b><small>${esc(r.name)} · ${new Date(r.at).toLocaleDateString('en-NG', {day:'numeric', month:'short'})} · Order: ${esc(r.o.item)}${r.o.runner ? ' · Runner: ' + esc(r.o.runner.name) : ''}</small>
+    <div class="actions">${a ? `<span class="hint" style="align-self:center">Against @${esc(a)} · ${cnt[a]} report${cnt[a] > 1 ? 's' : ''}${t && t.strikes ? ' · ' + t.cancels + ' cancelled, ' + t.noshows + ' no-show' : ''}${u && u.suspended ? ' · suspended' : ''}</span>` : ''}
+    ${a && u && u.role !== 'admin' ? (u.suspended ? `<button class="btn sm" data-restore="${esc(a)}">Restore @${esc(a)}</button>` : `<button class="btn sm" data-susp="${esc(a)}">Suspend @${esc(a)}</button>`) : ''}
+    ${(() => { const st = caseStatus(r), b = (k, l) => st === k ? '' : `<button class="btn sm" data-case="${k}" data-oid="${r.o.id}" data-i="${r.i}">${l}</button>`; return `<input id="ra-${r.o.id}-${r.i}" type="number" min="0" placeholder="Refund ₦" value="${r.refund ?? (r.o.price ? r.o.price.amount : '')}" style="width:110px">` + b('investigating', 'Investigate') + b('refunded', 'Refunded') + b('closed', 'Close') + (st === 'closed' || st === 'refunded' ? b('open', 'Reopen') : ''); })()}</div></div>`; }).join('');
+  const ids = new Set(); all.forEach(o => { if(o.runner) ids.add(o.runner.uid); (o.dropLog || []).forEach(d => ids.add(d.uid)); });
+  const rows = [...ids].map(uid => { const t = strikesOf(uid), u = ur[uid], r = all.filter(o => o.runner && o.runner.uid === uid && o.review), name = (u && u.name) || (all.find(o => o.runner && o.runner.uid === uid) || {runner:{name:uid}}).runner.name;
+    return {uid, name, u, t, rep:cnt[uid] || 0, rating:r.length ? r.reduce((x, o) => x + o.review.stars, 0) / r.length : 0, n:r.length}; })
+    .sort((a, b) => b.t.strikes - a.t.strikes || b.rep - a.rep).slice(0, 40)
+    .map(x => `<tr class="${x.t.strikes >= STRIKE_WARN ? 'flag' : ''}"><td>${esc(x.name)}<br><small class="muted">@${esc(x.uid)}</small></td><td>${x.u ? vBadge(x.u) : ''}</td><td class="n">${x.t.done}</td><td class="n">${x.t.cancels}</td><td class="n">${x.t.noshows}</td><td class="n">${x.rep}</td><td class="n">${x.n ? x.rating.toFixed(1) : '—'}</td>
+      <td>${x.u && x.u.role !== 'admin' ? (x.u.suspended ? `<button class="btn sm" data-restore="${esc(x.uid)}">Restore</button>` : `<button class="btn sm" data-susp="${esc(x.uid)}">Suspend</button>`) : ''}</td></tr>`).join('');
+  return `<section class="admin-sec"><h2>Cases (reports)</h2>${reps || '<div class="empty"><p>No reports.</p></div>'}</section>
+  <section class="admin-sec"><h2>Runner reliability</h2><p class="hint" style="margin-bottom:10px">Cancellations count when a runner drops an errand after accepting. No-shows are marked by customers. ${STRIKE_WARN}+ combined is highlighted.</p>${rows ? `<div class="tbl"><table style="min-width:640px"><thead><tr><th>Runner</th><th>Student check</th><th class="n">Delivered</th><th class="n">Cancelled</th><th class="n">No-shows</th><th class="n">Reports</th><th class="n">Rating</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><p>No runners yet.</p></div>'}</section>`;
+}
+function extras(){
+  const all = sorted(), hrs = Array(24).fill(0); all.forEach(o => hrs[new Date(o.createdAt).getHours()]++);
+  const mx = Math.max(1, ...hrs), busy = hrs.map((n, h) => n ? `<div class="bar-row"><span>${h}:00</span><div class="bar-t"><i style="width:${Math.max(4, n / mx * 100)}%"></i></div><b>${n}</b></div>` : '').join('');
+  return sosPanel() + analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
+  <section class="admin-sec"><h2>Users</h2><form id="userForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="u-name" style="flex:1;min-width:180px" placeholder="Username" autocapitalize="none"><button class="btn" type="submit" data-act="suspend">Suspend</button><button class="btn" type="submit" data-act="restore">Restore</button></form></section>
+  <section class="admin-sec"><h2>Busiest hours</h2><div class="panel">${busy || '<p class="hint">No orders yet.</p>'}</div></section>`;
+}
+function viewDash(){
+  const done = sorted().filter(o => o.status === 'done' && matches(o));
+  const owed = done.filter(o => !S.settled[o.id]).reduce((s,o) => s + cutFor(o), 0);
+  const settledAmt = done.filter(o => S.settled[o.id]).reduce((s,o) => s + cutFor(o), 0);
+  const gross = done.reduce((s,o) => s + o.fee, 0);
+  const runners = {};
+  done.forEach(o => { const k = o.runner ? o.runner.name : 'Unknown'; (runners[k] ||= {n:0, earned:0, owes:0}); runners[k].n++; runners[k].earned += o.fee - cutFor(o); if(!S.settled[o.id]) runners[k].owes += cutFor(o); });
+  const rows = done.map(o => `<tr><td>${new Date(o.doneAt||o.createdAt).toLocaleDateString('en-NG',{day:'numeric',month:'short'})}</td><td>${esc(o.runner?.name||'—')}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(o.fee)}</td><td class="n">${naira(o.fee-cutFor(o))}</td><td class="n">${naira(cutFor(o))}</td>
+    <td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : `<button class="btn sm" data-settle="${o.id}" data-on="${S.settled[o.id] ? 0 : 1}">${S.settled[o.id] ? ico('rotate-ccw') + 'Undo settled' : 'Mark settled'}</button>`}</td></tr>`).join('');
+  const rr = Object.entries(runners).sort((a,b) => b[1].n - a[1].n).map(([n,r]) => `<tr><td>${esc(n)}</td><td class="n">${r.n}</td><td class="n">${naira(r.earned)}</td><td class="n">${naira(r.owes)}</td></tr>`).join('');
+  return pageHead('Admin', 'Settlements', 'Track the 40% each runner owes LaZy Nile and control promo periods.') + `
+    ${S.mode==='local' ? '<p class="note">Demo mode: this page reads orders saved in this browser. It will see orders from the main site only when both pages are opened from the same address.</p>' : ''}
+    <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
+    <div class="panel switch" style="display:flex;margin-bottom:8px"><div><h3>Promo: runners keep 100%</h3><p class="hint">Applies to deliveries marked done while it's on. Off means the usual 60/40 split.</p></div>
+      <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
+    <section class="admin-sec"><h2>Ledger</h2><div style="display:flex;gap:8px;margin-bottom:10px"><input id="search" style="flex:1" placeholder="Search orders, runners, places" value="${esc(q)}"><button class="btn" id="csvBtn" type="button">Export CSV</button></div>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Runner</th><th>Route</th><th class="n">Fee</th><th class="n">Runner 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each runner owes appear here.</p></div>'}</section>
+    ${extras()}
+    ${rr ? `<section class="admin-sec"><h2>By runner</h2><div class="tbl"><table style="min-width:420px"><thead><tr><th>Runner</th><th class="n">Orders</th><th class="n">Earned</th><th class="n">Owes</th></tr></thead><tbody>${rr}</tbody></table></div></section>` : ''}`;
+}
+
+function render(){
+  const app = $('#app'); app.onclick = app.onsubmit = null;
+  const err = m => { const e = $('#authErr'); if(e){ e.textContent = m; e.hidden = !m; } };
+  if(!S.authReady){ app.innerHTML = '<div class="empty" style="margin-top:48px">' + ico('loader-circle','spin') + '<p>Loading…</p></div>'; return; }
+  if(ME && ME.role === 'admin'){
+    app.innerHTML = viewDash();
+    app.onclick = async e => {
+      const t = e.target.closest('button'); if(!t) return;
+      try{
+        if(t.id === 'promo') await setPromo(!S.promo);
+        if(t.id === 'csvBtn') csv();
+        if(t.id === 'annClear') await setAnnounce('');
+        if(t.dataset.settle){ await setSettled(t.dataset.settle, t.dataset.on === '1'); logAudit(t.dataset.on === '1' ? 'marked settlement received' : 'undid settlement', t.dataset.settle); }
+        const ua = (un, patch, msg) => patchUser(un, patch).then(() => toast(msg));
+        if(t.dataset.vok) { logAudit('verified runner', t.dataset.vok); await ua(t.dataset.vok, {vstatus:'verified'}, 'Runner verified'); }
+        if(t.dataset.vno) { logAudit('rejected runner verification', t.dataset.vno); await ua(t.dataset.vno, {vstatus:'rejected'}, 'Verification rejected'); }
+        if(t.dataset.fok) { logAudit('approved female-hostel clearance', t.dataset.fok); await ua(t.dataset.fok, {femaleStatus:'approved'}, 'Cleared for female hostels'); }
+        if(t.dataset.fno) { logAudit('declined female-hostel clearance', t.dataset.fno); await ua(t.dataset.fno, {femaleStatus:'rejected'}, 'Request declined'); }
+        if(t.dataset.frev) { logAudit('revoked female-hostel clearance', t.dataset.frev); await ua(t.dataset.frev, {femaleStatus:''}, 'Clearance revoked'); }
+        if(t.dataset.susp || t.dataset.restore){
+          const un = t.dataset.susp || t.dataset.restore, u = await getUser(un);
+          if(!u) return toast('No user with that username.'); if(u.role === 'admin') return toast("You can't suspend an admin.");
+          await ua(un, {suspended: !!t.dataset.susp}, t.dataset.susp ? 'Suspended @' + un : 'Restored @' + un); logAudit(t.dataset.susp ? 'suspended user' : 'restored user', un);
+        }
+        if(t.dataset.case){ const o = S.orders.find(x => x.id === t.dataset.oid); if(o){ const i = +t.dataset.i, st = t.dataset.case, amt = st === 'refunded' ? Math.round(+(($('#ra-' + o.id + '-' + i) || {}).value) || 0) : 0;
+          await putOrder({...o, reports:(o.reports || []).map((r, k) => k === i ? {...r, status:st, reviewed:(st === 'closed' || st === 'refunded') ? Date.now() : r.reviewed, ...(st === 'refunded' ? {refund:amt} : {}), history:[...(r.history || []), {at:Date.now(), by:ME.username, status:st, ...(amt ? {amount:amt} : {})}]} : r)});
+          logAudit('case ' + st, o.id, o.item + (amt ? ' · refund ' + naira(amt) : '')); toast('Case set to ' + CASE[st]); } }
+        if(t.dataset.sosdone){ const o = S.orders.find(x => x.id === t.dataset.sosdone); if(o){ await putOrder({...o, sos:(o.sos || []).map((s, k) => k === +t.dataset.i ? {...s, resolvedAt:Date.now(), resolvedBy:ME.username} : s)}); logAudit('handled SOS', o.id, o.item); toast('SOS marked handled'); } }
+      }catch(_){ toast('Could not save that change.'); }
+    };
+    app.oninput = e => { if(e.target.id === 'search'){ q = e.target.value; const p = e.target.selectionStart; render(); const s = $('#search'); s.focus(); s.setSelectionRange(p, p); } };
+    app.onsubmit = async e => {
+      e.preventDefault();
+      try{
+        if(e.target.id === 'annForm'){ await setAnnounce($('#ann').value.trim()); toast('Banner updated'); }
+        if(e.target.id === 'userForm'){
+          const u = await getUser($('#u-name').value); if(!u) return toast('No user with that username.');
+          if(u.role === 'admin') return toast("You can't suspend an admin.");
+          const on = e.submitter && e.submitter.dataset.act === 'suspend';
+          await patchUser(u.username, {suspended: on}); logAudit(on ? 'suspended user' : 'restored user', u.username); toast(on ? 'User suspended' : 'User restored');
+        }
+      }catch(_){ toast('Could not save that change.'); }
+    };
+    return;
+  }
+  app.innerHTML = adminExists ? viewLogin() : viewSetup();
+  bindAuthForms(err);
+}
+function bindAuthForms(err){
+  const app = $('#app');
+  app.onsubmit = async e => {
+    e.preventDefault(); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; err('');
+    try{
+      if(e.target.id === 'setupForm'){
+        if(await checkAdmin()){ adminExists = true; render(); return; }
+        await createAccount({name:$('#a-name').value, phone:$('#a-phone').value, username:$('#a-user').value, password:$('#a-pass').value, confirm:$('#a-conf').value}, 'admin');
+        await markAdmin(ME.username); adminExists = true; toast('Admin account created');
+      } else {
+        await doLogin($('#l-user').value, $('#l-pass').value);
+        if(ME.role !== 'admin') throw new Error('That account is not an admin.');
+      }
+    }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; }
+  };
+}
+subs.add(() => { if(document.activeElement && document.activeElement.closest('form')) return; render(); });
+$('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) signOut(); });
+initData().then(async () => { watchUsers(); await restoreSession(); adminExists = await checkAdmin(); S.authReady = true; renderAuth(); render(); });
+</script>
+</body></html>
