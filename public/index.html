@@ -242,7 +242,7 @@ function bindAuth(){
     e.preventDefault(); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.insertAdjacentHTML('afterbegin', ico('loader-circle','spin')); err('');
     try{
       if(e.target.id === 'loginForm') await doLogin($('#l-user').value, $('#l-pass').value);
-      else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''}, 'member');
+      else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''}, (document.querySelector('[name=role]:checked') || {}).value || 'requester');
       if(e.target.id === 'signupForm'){ S.next = null; lsSet(modeKey(), (document.querySelector('[name=role]:checked') || {}).value || 'requester'); renderAuth(); }
       toast(e.target.id === 'loginForm' ? 'Logged in' : 'Welcome to NileDash');
       const rec = S.lastRecovery; S.lastRecovery = null;
@@ -1235,7 +1235,7 @@ function viewProfile(){
   const name = (st && st.name) || (fs ? (fs.from === uid ? fs.fromName : fs.toName) : nameOfUser(uid));
   const oRun = S.orders.find(o => o.runner && o.runner.uid === uid), oCust = S.orders.find(o => o.uid === uid);
   const av = (oRun && oRun.runner.av) || (oCust && oCust.av) || '';
-  const pres = presenceOf(uid), isRunner = pres ? pres.role === 'runner' : !!oRun;
+  const pres = presenceOf(uid), isRunner = !!oRun || (pres ? (pres.role === 'runner' || pres.mode === 'runner') : false);
   const rating = isRunner ? ratingOf(uid) : custRatingOf(uid);
   const done = doneCountOf(uid);
   const revs = (isRunner ? S.orders.filter(o => o.runner && o.runner.uid === uid && o.review && o.review.text) : S.orders.filter(o => o.uid === uid && o.custReview && o.custReview.text)).slice(0, 5);
