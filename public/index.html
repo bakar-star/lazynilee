@@ -541,6 +541,7 @@ function orderCard(o){
       + (myRun && o.paid && !o.received ? `<button class="btn sm" data-received="${o.id}">${ico('circle-check')}Payment received</button>` : '')
       + acts + ((mine || myRun) && o.status === 'taken' ? `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
   }
+  if(o.status === 'done' && myRun) acts += `<button class="btn sm" data-receipt="${o.id}">${ico('receipt')}Receipt</button>`;
   if(o.status === 'done' && myRun && !o.custReview) acts = `<button class="btn dark sm" data-ratecust="${o.id}">${ico('star')}Rate customer</button>` + acts;
   if(o.status === 'done' && myRun && !(ME.blocks || []).includes(o.uid)) acts += `<button class="btn sm" data-block="${o.id}">${ico('x')}Block customer</button>`;
   if((live || o.status === 'done') && (mine || myRun)) acts += `<button class="btn sm" data-report="${o.id}">${ico('flag')}Report a problem</button>`;
@@ -1365,14 +1366,79 @@ function viewEarnings(){
     <section class="admin-sec"><h2>Deliveries</h2><div class="tbl"><table style="min-width:460px"><thead><tr><th>Date</th><th>Route</th><th class="n">You earned</th><th>Settlement</th></tr></thead><tbody>${rows}</tbody></table></div></section>` : `<div class="empty"><span class="empty-ic">${ico('banknote')}</span><h3>No earnings yet</h3><p>Deliver a task and it shows up here.</p><div class="cta-row"><a class="btn primary" href="#board">Browse tasks</a></div></div>`}`;
 }
 function bindEarn(){ $('#app').onclick = e => { if(e.target.closest('[data-copy-settle]')) copy(settleMsg(), 'Settlement summary copied'); if(e.target.closest('[data-sup-settle]')){ sessionStorage.setItem('lazynile_sup_prefill', settleMsg()); location.hash = '#help'; } }; }
+function receiptPNG(o, rows, ip, total){
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d');
+  if(!cx || !cx.measureText) return toast('Image download is not supported on this device — use Print instead');
+  const W = 680, pad = 44;
+  const wrap = (txt, font, maxW) => { cx.font = font; const lines = []; let cur = ''; String(txt).split(/\s+/).forEach(w => { const t = cur ? cur + ' ' + w : w; if(cx.measureText(t).width > maxW && cur){ lines.push(cur); cur = w; } else cur = t; }); if(cur) lines.push(cur); return lines; };
+  const items = [{t:'brand', h:66}, {t:'sub', h:30}];
+  if(o.code) items.push({t:'code', h:64});
+  items.push({t:'status', h:30}, {t:'rule', h:30});
+  rows.forEach(r => { const lines = wrap(r[1], '700 27px system-ui, sans-serif', W - pad * 2); items.push({t:'row', label:r[0], lines, h:28 + lines.length * 34 + 8}); });
+  if(ip) items.push({t:'rule', h:30}, {t:'total', h:54});
+  items.push({t:'rule', h:30}, {t:'foot', h:58});
+  cv.width = W; cv.height = pad * 2 + items.reduce((a, i) => a + i.h, 0);
+  cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, cv.width, cv.height); cx.textBaseline = 'top';
+  const centered = (txt, font, color, yy) => { cx.font = font; cx.fillStyle = color; cx.textAlign = 'center'; cx.fillText(txt, W / 2, yy); };
+  const rule = yy => { cx.strokeStyle = '#c3ced6'; cx.lineWidth = 3; cx.setLineDash([10, 8]); cx.beginPath(); cx.moveTo(pad, yy + 10); cx.lineTo(W - pad, yy + 10); cx.stroke(); cx.setLineDash([]); };
+  let y = pad;
+  for(const it of items){
+    if(it.t === 'brand') centered('NileDash', '800 52px system-ui, sans-serif', '#16232e', y + 4);
+    else if(it.t === 'sub') centered('CAMPUS TASKS & DELIVERIES', '600 20px system-ui, sans-serif', '#6b7a89', y + 6);
+    else if(it.t === 'code') centered(o.code, '800 46px ui-monospace, Menlo, monospace', '#0B5D5A', y + 8);
+    else if(it.t === 'status') centered('D E L I V E R E D', '700 20px system-ui, sans-serif', '#8a97a3', y + 4);
+    else if(it.t === 'rule') rule(y);
+    else if(it.t === 'row'){
+      cx.textAlign = 'left'; cx.font = '600 19px system-ui, sans-serif'; cx.fillStyle = '#6b7a89'; cx.fillText(it.label.toUpperCase(), pad, y);
+      cx.font = '700 27px system-ui, sans-serif'; cx.fillStyle = '#16232e';
+      it.lines.forEach((ln, i) => cx.fillText(ln, pad, y + 28 + i * 34));
+    }
+    else if(it.t === 'total'){
+      cx.textAlign = 'left'; cx.font = '700 24px system-ui, sans-serif'; cx.fillStyle = '#6b7a89'; cx.fillText('TOTAL', pad, y + 12);
+      cx.textAlign = 'right'; cx.font = '800 40px system-ui, sans-serif'; cx.fillStyle = '#16232e'; cx.fillText(naira(total), W - pad, y + 4);
+    }
+    else if(it.t === 'foot'){ centered('Thank you for using NileDash', '500 21px system-ui, sans-serif', '#6b7a89', y); centered('Keep this receipt for your records', '500 21px system-ui, sans-serif', '#6b7a89', y + 30); }
+    y += it.h;
+  }
+  const a = document.createElement('a');
+  a.href = cv.toDataURL('image/png');
+  a.download = 'NileDash-' + (o.code || o.id) + '.png';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Receipt downloaded');
+}
 function histAct(t){
     const o = S.orders.find(x => x.id === (t.dataset.reorder || t.dataset.receipt)); if(!o) return;
     if(!(o.uid === ME.username || (o.runner && o.runner.uid === ME.username))) return;
     if(t.dataset.reorder){ PREFILL = {item:o.item, from:o.from, from2:o.from2, to:o.to, room:o.room, notes:o.notes, inside:o.inside}; location.hash = '#order'; return; }
-    const txt = `NileDash receipt\nOrder: ${o.item}\nRoute: ${o.from}${o.from2 ? ' + ' + o.from2 : ''} → ${o.to}${o.room ? ', ' + o.room : ''}\nCourier: ${o.runner ? o.runner.name : '-'}\nDelivery fee: ${naira(o.fee)}\nDelivered: ${new Date(o.doneAt || o.createdAt).toLocaleString('en-NG')}\nOrder ID: ${o.id}`;
+    const fee = o.fee || 0, ip = o.price && o.price.amount ? o.price.amount : 0, total = fee + ip;
+    const rows = [
+      ['Date', new Date(o.doneAt || o.createdAt).toLocaleString('en-NG', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'})],
+      ['Customer', o.name || o.uid],
+      ['Courier', o.runner ? o.runner.name : '-'],
+      ['Item', o.item],
+      ['Pickup', o.from + (o.from2 ? ' + ' + o.from2 : '')],
+      ['Deliver to', o.to + (o.room ? ', ' + o.room : '')],
+      ['Delivery fee', naira(fee)]
+    ];
+    if(ip) rows.push(['Item price', naira(ip)]);
+    const txt = ['NileDash receipt', o.code ? 'Code: ' + o.code : '', ...rows.map(r => r[0] + ': ' + r[1]), ...(ip ? ['Total: ' + naira(total)] : []), 'Status: Delivered'].filter(Boolean).join('\n');
     const el = $('#review'); showOv(el);
-    el.innerHTML = `<div class="chat-back" data-ask-close></div><div class="modal"><h3>Receipt</h3><pre style="white-space:pre-wrap;font:inherit;margin:0">${esc(txt)}</pre><div class="cta-row"><button class="btn primary" id="rcCopy">Copy</button><button class="btn" data-ask-close>Close</button></div></div>`;
-    el.onclick = ev => { if(ev.target.closest('#rcCopy')) copy(txt, 'Receipt copied'); if(ev.target.closest('[data-ask-close]')){ hideOv(el); } };
+    el.innerHTML = `<div class="chat-back" data-ask-close></div><div class="modal"><div class="receipt">
+      <div class="rc-brand">NileDash</div><div class="rc-sub">Campus tasks &amp; deliveries</div>
+      ${o.code ? `<div class="rc-code">${esc(o.code)}</div>` : ''}
+      <div class="rc-status">DELIVERED</div>
+      <div class="rc-rule"></div>
+      ${rows.map(r => `<div class="rc-row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}
+      ${ip ? `<div class="rc-rule"></div><div class="rc-row rc-total"><span>Total</span><b>${naira(total)}</b></div>` : ''}
+      <div class="rc-rule"></div>
+      <div class="rc-foot">Thank you for using NileDash<br>Keep this receipt for your records</div>
+    </div><div class="cta-row"><button class="btn primary" id="rcPrint">${ico('printer')}Print</button><button class="btn" id="rcPng">${ico('download')}Download</button><button class="btn" id="rcCopy">${ico('copy')}Copy text</button><button class="btn" data-ask-close>Close</button></div></div>`;
+    el.onclick = ev => {
+      if(ev.target.closest('#rcCopy')) copy(txt, 'Receipt copied');
+      else if(ev.target.closest('#rcPrint')) window.print();
+      else if(ev.target.closest('#rcPng')) receiptPNG(o, rows, ip, total);
+      else if(ev.target.closest('[data-ask-close]')) hideOv(el);
+    };
 }
 function bindHelp(){
   const pre = sessionStorage.getItem('lazynile_sup_prefill');
