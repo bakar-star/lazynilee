@@ -176,11 +176,28 @@ async function initData(){
 let unsubs = [];
 const ordSrc = {};
 function dataErr(e){ console.warn('[NileDash] live data listener error:', e && (e.code || e.message)); if(!S.timeout){ S.timeout = true; notify(); } }
-function mergeOrders(){ const m = new Map(); Object.values(ordSrc).forEach(a => a.forEach(o => m.set(o.id, o))); S.orders = [...m.values()]; if(S.timeout) S.timeout = false; notify(); }
-function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); mergeOrders(); }, dataErr)); }
+const srcReady = new Set();
+const slimOrder = o => ({...o, av:'', runner: o.runner ? {...o.runner, av:''} : o.runner, paid: o.paid ? {...o.paid, receipt:''} : o.paid});
+function cacheOrders(){
+  if(!db || !ME) return;
+  try{ lsSet('lazynile_orders_cache_' + ME.username, S.orders.map(slimOrder).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 100)); }catch(_){}
+}
+function mergeOrders(){
+  const expected = ME && ME.role === 'admin' ? ['all'] : ['recent', 'mine', 'jobs'];
+  if(ordSrc.cache && expected.every(k => srcReady.has(k))) delete ordSrc.cache;
+  const m = new Map();
+  Object.values(ordSrc).forEach(a => a.forEach(o => m.set(o.id, o)));
+  S.orders = [...m.values()];
+  if(S.timeout) S.timeout = false;
+  cacheOrders();
+  notify();
+}
+function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); srcReady.add(key); mergeOrders(); }, dataErr)); }
 function startShared(){
   stopShared();
   if(!db || !ME) return;
+  const cached = lsGet('lazynile_orders_cache_' + ME.username, []).filter(o => Date.now() - (o.createdAt || 0) < ORDER_WINDOW_DAYS * 864e5);
+  if(cached.length){ ordSrc.cache = cached; S.orders = cached; }
   const oc = db.collection('orders'), win = Date.now() - ORDER_WINDOW_DAYS * 864e5, add = u => unsubs.push(u);
   if(ME.role === 'admin') listenOrders('all', oc);
   else { listenOrders('recent', oc.where('status', '==', 'open')); listenOrders('mine', oc.where('uid', '==', ME.username)); listenOrders('jobs', oc.where('runner.uid', '==', ME.username)); }
@@ -204,7 +221,8 @@ function startShared(){
     add(db.doc('private/' + ME.username).onSnapshot(s => { S.private = {[ME.username]: s.exists ? s.data() : {}}; if(ME && s.exists && s.data().matric) ME.matric = s.data().matric; notify(); }, dataErr));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; } }
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; } }
+if(typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if(!document.hidden && ME){ refreshMe(); notify(); } });
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
 async function copy(text, label){
   try{ await navigator.clipboard.writeText(text); toast(label || 'Copied'); return true; }
