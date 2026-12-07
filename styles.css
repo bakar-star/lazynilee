@@ -530,3 +530,17 @@ details[open] summary .chev{transform:rotate(180deg)}
 .authpanel{margin-inline:auto;width:100%}
 .authform .grid2{align-items:end}
 .auth a[aria-current="page"]{border-color:var(--brand);color:var(--brand)}.auth a.primary[aria-current="page"]{color:var(--on-brand);outline:2px solid var(--brand-soft);outline-offset:2px}
+/* feature batch: notification bell, board search, inbox, danger zone */
+.bell-btn{position:relative}
+.bell-btn .count{position:absolute;top:-4px;right:-4px;margin:0}
+.bq{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0 14px}
+.bq label{display:flex;flex-direction:column;gap:2px;font-size:.8rem;font-weight:600}
+.bq input,.bq select{min-height:40px}
+.bq .bq-q{flex:1 1 200px;position:relative}
+.bq .bq-q svg{position:absolute;left:10px;bottom:12px;width:16px;height:16px;color:var(--muted);pointer-events:none}
+.bq .bq-q input{width:100%;padding-left:32px}
+.panel.notif{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px}
+.panel.notif.unread{border-left:4px solid var(--accent)}
+.panel.danger{border-color:#e5b4b4}
+.btn.danger{background:#b3261e;color:#fff;border-color:#b3261e}
+.btn.danger:hover{background:#8f1d17}
