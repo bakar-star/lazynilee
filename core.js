@@ -9,7 +9,7 @@ const SETTLE_DAYS = 2;             /* couriers should settle NileDash's 40% with
 const STRIKE_WARN = 3;             /* cancellations + no-shows before the admin sees a red flag */
 const ORDER_WINDOW_DAYS = 90;      /* Firestore: every signed-in user live-loads orders created in this window (fewer reads) plus all of their own */
 const REQUIRE_PRICE_CONFIRM = true;  /* true = courier must send an item price and the customer must confirm it before "Item bought" */
-const REQUIRE_VERIFIED = false;    /* true = couriers must be admin-verified (matric checked) before accepting */
+const REQUIRE_VERIFIED = true;     /* couriers must be admin-verified (Student ID checked) before accepting a task */
 const HOSTELS = ['Lake Victoria','Lake Tana','White Nile','Nile Delta','Shebelle','Mississippi','Black Volta','Limpopo','Congo','Niger','Zambezi','Ubangi','Lake Chad','Boys hostel'];
 const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],

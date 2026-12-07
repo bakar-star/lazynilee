@@ -130,11 +130,7 @@ function queues(){
   return `<section class="admin-sec"><h2>Courier verification${pend.length ? ' (' + pend.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Check the matric number against the student record, then verify. ${S.users.filter(u => u.vstatus === 'verified').length} verified so far.${REQUIRE_VERIFIED ? '' : ' Verification is optional for now. Set REQUIRE_VERIFIED to true in core.js to make it a must.'}</p>${vq ? `<div class="queue">${vq}</div>` : '<div class="empty"><p>Nobody is waiting for verification.</p></div>'}</section>
   <section class="admin-sec"><h2>Female hostel clearance${fp.length ? ' (' + fp.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Only approved female couriers see inside-hostel orders for female hostels.</p>${fq ? `<div class="queue">${fq}</div>` : '<div class="empty"><p>No clearance requests.</p></div>'}${fl ? `<div class="panel" style="margin-top:12px"><h3>Cleared couriers (${fa.length})</h3>${fl}</div>` : ''}</section>`;
 }
-function sosPanel(){
-  const rows = sorted().flatMap(o => (o.sos || []).map((s, i) => ({o, s, i}))).filter(x => !x.s.resolvedAt).sort((p, q) => q.s.at - p.s.at);
-  if(!rows.length) return '';
-  return `<section class="admin-sec"><h2>SOS alerts (${rows.length})</h2>${rows.map(({o, s, i}) => { const sp = ((S.users.find(u => u.username === s.by)) || {}).phone || ''; return `<div class="rep warn"><b>${esc(s.name)} (@${esc(s.by)}) feels unsafe · ${esc(sp)}</b><small>${ago(s.at)} · ${esc(o.item)} · ${esc(o.from)} to ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''} · Customer: ${esc(o.name)} ${esc(phoneOf(o))} · Courier: ${o.runner ? esc(o.runner.name) + ' ' + esc(o.runner.phone) : 'none'}</small><div class="actions"><a class="btn sm" href="tel:${esc(sp)}">${ico('phone')}Call</a><button class="btn sm" data-sosdone="${o.id}" data-i="${i}">${ico('check')}Mark handled</button></div></div>`; }).join('')}</section>`;
-}
+
 function auditPanel(){
   const rows = (S.audit || []).slice(0, 50).map(e => `<tr><td>${new Date(e.at).toLocaleString('en-NG', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'})}</td><td>@${esc(e.by)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td><td>${esc(e.detail)}</td></tr>`).join('');
   return `<section class="admin-sec"><h2>Audit log</h2><p class="hint" style="margin-bottom:10px">Who approved, suspended, refunded or settled what, and when. Last 50 actions.</p>${rows ? `<div class="tbl"><table style="min-width:640px"><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><p>No actions logged yet.</p></div>'}</section>`;
@@ -161,7 +157,7 @@ function reportsAndRunners(){
 function extras(){
   const all = sorted(), hrs = Array(24).fill(0); all.forEach(o => hrs[new Date(o.createdAt).getHours()]++);
   const mx = Math.max(1, ...hrs), busy = hrs.map((n, h) => n ? `<div class="bar-row"><span>${h}:00</span><div class="bar-t"><i style="width:${Math.max(4, n / mx * 100)}%"></i></div><b>${n}</b></div>` : '').join('');
-  return sosPanel() + analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
+  return analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
   <section class="admin-sec"><h2>Users</h2><form id="userForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="u-name" style="flex:1;min-width:180px" placeholder="Username" autocapitalize="none"><button class="btn" type="submit" data-act="suspend">Suspend</button><button class="btn" type="submit" data-act="restore">Restore</button></form></section>
   <section class="admin-sec"><h2>Busiest hours</h2><div class="panel">${busy || '<p class="hint">No orders yet.</p>'}</div></section>`;
 }
@@ -222,7 +218,6 @@ function render(){
         if(t.dataset.case){ const o = S.orders.find(x => x.id === t.dataset.oid); if(o){ const i = +t.dataset.i, st = t.dataset.case, amt = st === 'refunded' ? Math.round(+(($('#ra-' + o.id + '-' + i) || {}).value) || 0) : 0;
           await transactOrder(o.id, c => ({...c, reports:(c.reports || []).map((r, k) => k === i ? {...r, status:st, reviewed:(st === 'closed' || st === 'refunded') ? Date.now() : r.reviewed, ...(st === 'refunded' ? {refund:amt} : {}), history:[...(r.history || []), {at:Date.now(), by:ME.username, status:st, ...(amt ? {amount:amt} : {})}]} : r)}));
           logAudit('case ' + st, o.id, o.item + (amt ? ' · refund ' + naira(amt) : '')); toast('Case set to ' + CASE[st]); } }
-        if(t.dataset.sosdone){ const o = S.orders.find(x => x.id === t.dataset.sosdone); if(o){ await transactOrder(o.id, c => ({...c, sos:(c.sos || []).map((s, k) => k === +t.dataset.i ? {...s, resolvedAt:Date.now(), resolvedBy:ME.username} : s)})); logAudit('handled SOS', o.id, o.item); toast('SOS marked handled'); } }
       }catch(_){ toast('Could not save that change.'); }
     };
     app.oninput = e => { if(e.target.id === 'search'){ q = e.target.value; const p = e.target.selectionStart; render(); const s = $('#search'); s.focus(); s.setSelectionRange(p, p); } };

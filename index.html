@@ -225,7 +225,7 @@ function viewLogin(){
     <p class="hint">New to NileDash? <a href="#signup">Create an account</a> · Forgot your password? <a href="#help">Contact support</a></p></form></div>`;
 }
 function viewSignup(){
-  return '<div class="authhead">' + pageHead('Create an account', 'Join NileDash', 'Pick how you will mostly use it. You can switch between Requester and Courier any time.') + '</div>' + `<div class="panel authpanel" style="max-width:720px"><form id="signupForm" class="authform" novalidate>
+  return '<div class="authhead">' + pageHead('Create an account', 'Join NileDash', 'Pick how you will mostly use it. You can switch between Requester and Courier any time.') + '</div>' + `<div class="panel authpanel" style="max-width:640px"><form id="signupForm" class="authform" novalidate>
     <p class="note" id="authErr" role="alert" hidden></p>
     <div class="grid2">
       <label for="s-name">Full name<input id="s-name" autocomplete="name" required></label>
@@ -275,7 +275,7 @@ function viewAccount(){
       : `<p class="hint">${ME.femaleStatus === 'rejected' ? 'Your last request was not approved. ' : ''}Want to deliver inside female hostels? Ask an admin to clear you.</p><div><button class="btn sm" id="reqFemale" type="button">Request clearance</button></div>`)
     : g === 'male' ? '<p class="hint">Male couriers can deliver to the gate and inside the boys hostel, but not inside female hostels.</p>'
     : `<p class="hint">Tell us your gender so we can match you to the right tasks. It can only be changed by an admin afterwards.</p><div class="grid2"><label for="g-sel">Gender<select id="g-sel"><option value="">Select</option><option value="female">Female</option><option value="male">Male</option></select></label></div><div><button class="btn sm" id="saveGender" type="button">Save</button></div>`;
-  return pageHead('Account', esc(ME.name), '@' + esc(ME.username)) + `<div class="two">
+  return pageHead('Account', esc(ME.name), '@' + esc(ME.username)) + `<div class="two acct">
   <div class="panel"><h3>Contact details</h3><div class="av-row">${avHTML(ME.name, ME.avatar, 'lg')}<div><input type="file" id="av-file" accept="image/*" hidden><button class="btn sm" type="button" id="avPick">${ME.avatar ? 'Change photo' : 'Add a profile photo'}</button>${ME.avatar ? ' <button class="btn sm" type="button" id="avDel">Remove</button>' : ''}</div></div><div class="price-row"><span>Name</span><b>${esc(ME.name)}</b></div><div class="price-row"><span>Phone</span><b>${esc(ME.phone)}</b></div><div class="price-row"><span>Username</span><b>${esc(ME.username)}</b></div><div class="price-row"><span>Gender</span><b>${g ? esc(g[0].toUpperCase() + g.slice(1)) : 'Not set'}</b></div>
     ${pay.account ? `<div class="price-row"><span>Payout account</span><b>${esc(pay.bank)} ${esc(pay.account)}</b></div>` : '<p class="hint">Add your payout account below so customers can pay you. It is saved to your account, not just this device.</p>'}
     <form id="payForm" novalidate><div class="grid2">
@@ -292,10 +292,6 @@ function viewAccount(){
       <label for="v-matric">Matric or student ID number<input id="v-matric" value="${esc(ME.matric)}" required></label>
       <label for="v-photo">Photo of student ID <small>Optional</small><input id="v-photo" type="file" accept="image/*"></label>
       <div><button class="btn primary sm" type="submit">${ME.vstatus === 'pending' ? 'Resubmit' : 'Submit for verification'}</button></div></form>`}</div>
-  <div class="panel"><h3>Trusted contact</h3><p class="hint">Someone we can help you alert if you press "I feel unsafe". Only used in an SOS.</p>
-    <label for="tc-name">Name<input id="tc-name" value="${esc((ME.trusted || {}).name || '')}"></label>
-    <label for="tc-phone">Phone<input id="tc-phone" inputmode="tel" value="${esc((ME.trusted || {}).phone || '')}"></label>
-    <div><button class="btn primary sm" id="saveTrusted" type="button">Save trusted contact</button></div></div>
   <div class="panel"><form id="pwForm" novalidate><h3>Change password</h3>
     <p class="note" id="authErr" role="alert" hidden></p>
     <label for="p-old">Current password<input id="p-old" type="password" autocomplete="current-password" required></label>
@@ -345,7 +341,6 @@ function bindAccount(){
     if(e.target.closest('#logoutBtn2')) return logout();
     try{
       if(e.target.closest('#saveGender')){ const val = $('#g-sel').value; if(!val) return toast('Select your gender first.'); if(ME.gender) return; await patchUser(ME.username, {gender:val}); toast('Saved'); return reload(); }
-      if(e.target.closest('#saveTrusted')){ const n = $('#tc-name').value.trim(), p = $('#tc-phone').value.trim(); if(!n || !/^[0-9+\s-]{7,16}$/.test(p)) return toast('Enter a name and a valid phone number.'); await patchUser(ME.username, {trusted:{name:n, phone:p}}); toast('Trusted contact saved'); return reload(); }
       if(e.target.closest('#reqFemale')){ await patchUser(ME.username, {femaleStatus:'pending'}); toast('Request sent to the admins'); return reload(); }
       if(e.target.closest('#copyRef')){ if(!await copy(location.origin + location.pathname + '?ref=' + ME.username, 'Invite link copied')) toast('Could not copy. Long-press the link to copy it.'); return; }
       if(e.target.closest('#dlData')){ downloadMyData(); return; }
@@ -518,7 +513,6 @@ function orderCard(o){
       + (myRun && o.paid && !o.received ? `<button class="btn sm" data-received="${o.id}">${ico('circle-check')}Payment received</button>` : '')
       + acts + ((mine || myRun) && o.status === 'taken' ? `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
   }
-  if(live && (mine || myRun)) acts += `<button class="btn sm sosbtn" data-sos="${o.id}">${ico('flag')}I feel unsafe</button>`;
   if(o.status === 'done' && myRun && !o.custReview) acts = `<button class="btn dark sm" data-ratecust="${o.id}">${ico('star')}Rate customer</button>` + acts;
   if(o.status === 'done' && myRun && !(ME.blocks || []).includes(o.uid)) acts += `<button class="btn sm" data-block="${o.id}">${ico('x')}Block customer</button>`;
   if((live || o.status === 'done') && (mine || myRun)) acts += `<button class="btn sm" data-report="${o.id}">${ico('flag')}Report a problem</button>`;
@@ -662,12 +656,6 @@ function bindBoard(){
       $('#payForm').onsubmit = async e => { e.preventDefault(); const f = $('#pay-f').files[0]; let receipt = ''; try{ if(f) receipt = await compressImage(f, 45000); }catch(_){} hideOv(el); const pn = await upd(id, c => ({...c, paid:{at:Date.now(), receipt}}), 'Marked as paid'); if(pn) sysMsg(id, 'Customer says they have paid.'); }; return; }
     if(t.dataset.received){ await upd(t.dataset.received, c => ({...c, received:Date.now()}), 'Payment confirmed'); return sysMsg(t.dataset.received, 'Courier confirmed payment received.'); }
     if(t.dataset.report){ const id = t.dataset.report; return askText('Report a problem', 'Describe what went wrong. NileDash will review it and handle any refund.', v => upd(id, c => ({...c, reports:[...(c.reports||[]), {id:'r' + Date.now().toString(36), status:'open', history:[], by:ME.username, name:ME.name, text:v, at:Date.now(), against: c.uid === ME.username ? ((c.runner && c.runner.uid) || '') : c.uid}]}), 'Report sent to NileDash')); }
-    if(t.dataset.sos){ const id = t.dataset.sos;
-      return confirmBox('Send an SOS?', 'NileDash admins are alerted right away with this task\'s details, and you can message your trusted contact next. If you are in immediate danger, call 112 or campus security first.', 'Send SOS', async () => {
-        const cur = get(id); if(!cur) return;
-        try{ await transactOrder(id, c => ({...c, sos:[...(c.sos || []), {by:ME.username, name:ME.name, at:Date.now()}]})); sysMsg(id, 'An SOS was sent to NileDash.'); }catch(_){ return toast('Could not send. Call 112 or campus security.'); }
-        sosFollowUp(cur);
-      }); }
     if(t.dataset.ratecust){ const id = t.dataset.ratecust;
       return askText('Rate this customer', 'Enter 1 to 5 stars. Other couriers see the average.', v => { const n = parseInt(v); if(!(n >= 1 && n <= 5)) return toast('Enter a number from 1 to 5.'); upd(id, c => ({...c, custReview:{stars:n, at:Date.now(), by:ME.username}}), 'Thanks. Customer rated.'); }); }
     if(t.dataset.block){ const cur = get(t.dataset.block); if(!cur) return;
@@ -891,13 +879,6 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ 
 
 /* ---------- ratings, reviews, hero preview, chats list ---------- */
 const custChip = uid => { const r = custRatingOf(uid); return r.n ? `<span>${ico('star','fill')}<b>${r.avg.toFixed(1)}</b> as customer (${r.n})</span>` : ''; };
-function sosFollowUp(o){
-  const el = $('#review'); showOv(el); const tc = ME.trusted;
-  const other = o.uid === ME.username ? (o.runner && o.runner.name) : o.name;
-  const msg = `SOS from ${ME.name}: I feel unsafe on a NileDash task.\nOrder: ${o.item}\nFrom ${o.from} to ${o.to}${o.room ? ', ' + o.room : ''}\nWith: ${other || 'unknown'}\nTime: ${new Date().toLocaleTimeString('en-NG')}`;
-  el.innerHTML = `<div class="chat-back" data-ask-close></div><div class="modal"><h3>SOS sent to NileDash</h3><p class="hint">${tc ? 'Tap below to send the task details to ' + esc(tc.name) + '.' : 'You have no trusted contact saved. Add one on your Account page so an alert can reach someone you trust.'}</p><div class="cta-row">${tc ? `<a class="btn primary" target="_blank" rel="noopener" href="${esc(waLink(tc.phone, msg))}">Message ${esc(tc.name)} on WhatsApp</a>` : '<a class="btn primary" href="#account">Add trusted contact</a>'}<button class="btn" data-ask-close>Close</button></div></div>`;
-  el.onclick = e => { if(e.target.closest('[data-ask-close]') || e.target.closest('a')) hideOv(el); };
-}
 const starsStr = n => '<span class="stars-s">' + [0,1,2,3,4].map(i => ico('star', i < n ? 'fill' : '')).join('') + '</span>';
 function ratingOf(uid){
   const r = S.orders.filter(o => o.runner && o.runner.uid === uid && o.review);

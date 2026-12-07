@@ -123,7 +123,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'fee', 'bumpedAt', 'bumps', 'dropLog', 'runner',
                          'pin', 'takenAt', 'firstTakenAt', 'claim', 'boughtAt', 'price',
-                         'paid', 'received', 'reports', 'sos', 'custReview', 'review',
+                         'paid', 'received', 'reports', 'custReview', 'review',
                          'cut', 'doneAt', 'groupMembers', 'promoCode', 'promoDiscount'])
           // The 40% cut is fixed when the runner marks the order delivered;
           // nobody may rewrite it afterwards.
