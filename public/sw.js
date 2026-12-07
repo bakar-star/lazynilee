@@ -6,7 +6,7 @@
    - Google Fonts + versioned Firebase CDN scripts: cache-first (immutable URLs).
    - Everything else (Firestore/Auth APIs, non-GET): left completely alone.
    Bump CACHE_VERSION when the precache list or strategy changes. */
-const CACHE_VERSION = 'lazynilee-v1';
+const CACHE_VERSION = 'lazynilee-v2';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const FONT_CACHE = CACHE_VERSION + '-fonts';
@@ -15,10 +15,10 @@ const PRECACHE = [
   './',
   './index.html',
   './admin.html',
-  './core.js',
-  './icons.js',
-  './styles.css',
-  './firebase-config.js',
+  './js/core.js',
+  './js/icons.js',
+  './css/styles.css',
+  './js/firebase-config.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
