@@ -226,7 +226,7 @@ const sorted = () => [...S.orders].sort((a,b) => (b.createdAt||0) - (a.createdAt
 const cutFor = o => o.cut ?? Math.round(o.fee * CUT);
 const initials = n => (n || '?').split(/\s+/).filter(Boolean).slice(0,2).map(w => w[0].toUpperCase()).join('');
 function pageHead(eyebrow, title, lead){ return `<div class="pagehead"><p class="eyebrow">${eyebrow}</p><h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>`; }
-const LOGO = `<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="var(--brand)"/><path d="M6 20c3-4.5 6-4.5 9 0s6 4.5 9 0 3-3 4-2.5" stroke="var(--on-brand)" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M6 13c3-4.5 6-4.5 9 0s6 4.5 9 0 3-3 4-2.5" stroke="var(--accent)" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`;
+const LOGO = `<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="var(--brand)"/><path d="M7 25.8c2.2-1.8 4.3-1.8 6.5 0s4.3 1.8 6.5 0 4-1.6 6-.8" stroke="var(--accent)" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M10.5 21v-13L23.5 21V8" stroke="var(--on-brand)" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /* ---------- accounts (shared by both pages) ---------- */
 const SESSION_KEY = 'lazynile_session';
