@@ -44,6 +44,13 @@ Closing this properly means moving those fields to a participant-only subcollect
 ## PWA
 
 Installable via `manifest.webmanifest` + `sw.js` (registered from `core.js`).
+Display mode is `standalone` (with `display_override` preferring it): the installed
+app fills the screen with no browser chrome, while the system status/notification
+bar (top) and navigation bar (bottom) remain visible — the app's own header/tab bar
+stay sticky/fixed as usual. (`display: fullscreen` would hide the system bars in
+immersive mode; change `display`/`display_override` in the manifest if you ever
+want that instead.) `viewport-fit=cover` + `env(safe-area-inset-*)` padding keep
+content clear of notches and system bars.
 The service worker precaches the app shell, uses network-first for navigations and
 stale-while-revalidate for same-origin assets, and never intercepts Firestore/Auth
 traffic. Icons live in `icons/` (192/512, maskable, Apple touch, SVG favicon).
