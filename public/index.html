@@ -276,7 +276,7 @@ function bindAuth(){
   };
   const v1 = () => {
     if(!$('#s-name') || !$('#s-name').value.trim()) return errAt('#s-name', 'Enter your full name.');
-    if(!/^[0-9+\s-]{7,16}$/.test($('#s-phone').value.trim())) return errAt('#s-phone', 'Enter a valid phone number.');
+    if(!/^\+?[0-9]{7,15}$/.test($('#s-phone').value.trim().replace(/[\s.-]/g, ''))) return errAt('#s-phone', 'Enter a valid phone number.');
     if(!document.querySelector('[name=gender]:checked')) return err('Select your gender. It is used to keep female hostels safe.');
     return true;
   };

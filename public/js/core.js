@@ -318,7 +318,7 @@ async function createAccount(d, role){
   const un = d.username.trim().toLowerCase();
   const google = d.provider === 'google';
   if(!d.name.trim()) throw new Error('Enter your full name.');
-  if(!/^[0-9+\s-]{7,16}$/.test(d.phone.trim())) throw new Error('Enter a valid phone number.');
+  if(!/^\+?[0-9]{7,15}$/.test(d.phone.trim().replace(/[\s.-]/g, ''))) throw new Error('Enter a valid phone number.');
   if(!/^[a-z0-9_.-]{3,24}$/.test(un)) throw new Error('Username must be 3 to 24 letters, numbers, dots, dashes or underscores.');
   if(role !== 'admin' && !['female','male'].includes(d.gender)) throw new Error('Select your gender. It is used to keep female hostels safe.');
   const matric = (d.matric || '').trim().toUpperCase();
