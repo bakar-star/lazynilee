@@ -75,15 +75,6 @@ push backend (no FCM/server), so "runners are being notified" means in-app only.
   (password hash/salt stripped), orders, posts and your chat messages as JSON.
   "Delete my account" cancels your open errands, deletes the profile and the
   Auth user. Publish the updated `firestore.rules` for the delete to be allowed.
-- **Scheduled jobs** (`functions/index.js`, deploy below): every 10 minutes —
-  stamps `expiredAt` on stale open errands, marks scheduled errands
-  `releasedAt` 10 minutes before their time, writes settlement reminders to
-  `notifications/{uid}/items`, and maintains the public `stats/public`
-  delivered counter. The client already derives expiry/release itself, so
-  these are the durable record + notifications, not a dependency.
-- **Email receipts**: when an order is delivered, the customer (and runner)
-  get an email receipt if they saved an email address (signup field or
-  Account page). Needs SMTP env vars — see `functions/.env.example`.
 - **Location sharing (lite)**: "Share my location" chip in chat shows an
   OpenStreetMap embed and drops a Google Maps link into the chat. Nothing is
   stored. (A live moving map would need a presence backend — later.)
@@ -100,19 +91,13 @@ push backend (no FCM/server), so "runners are being notified" means in-app only.
   customers apply them on the request form. The discount comes off the
   customer's fee; the runner still earns the full fee (platform absorbs it).
 
-### Deploying the functions
-
-```bash
-cd functions && npm install
-firebase deploy --only functions
-```
-
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` as
-function environment variables (see `functions/.env.example`). Without SMTP
-the receipt emails are skipped (logged) and everything else still works.
-Also publish the updated `firestore.rules` (`firebase deploy --only
-firestore:rules`) so self-service deletion, referral counts, group joins and
-the new collections are permitted.
+Note: there is deliberately **no Cloud Functions code** in this repo.
+Functions require the Blaze (pay-as-you-go) plan, and everything the site
+needs works client-side (expiry, release timing and inbox notifications are
+derived from order data). Deploy with plain `firebase deploy` on the free
+plan — publish the updated `firestore.rules` (`firebase deploy --only
+firestore:rules`) so self-service deletion, referral counts and group joins
+are permitted.
 
 ## TODO (needs a human value)
 

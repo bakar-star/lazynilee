@@ -188,25 +188,6 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // ---- notifications/{uid}/items/{itemId} -------------------------------
-    // Written by Cloud Functions (Admin SDK bypasses these rules). The web
-    // inbox currently derives events client-side; these docs are the durable
-    // record for future push/sync. Owners may read (and mark read) their own.
-    match /notifications/{uid}/items/{itemId} {
-      allow read: if isSelf(uid) || isAdmin();
-      allow update: if (isSelf(uid) || isAdmin())
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
-      allow create, delete: if isAdmin();
-    }
-
-    // ---- stats/{id} -------------------------------------------------------
-    // Public counters maintained by Cloud Functions (e.g. total deliveries).
-    // Anyone may read the published numbers; only the backend writes them.
-    match /stats/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
     // Everything else: denied by default.
   }
 }

@@ -236,7 +236,6 @@ function viewSignup(){
       <div class="av-pick"><span id="s-av-prev">${avHTML('', '', 'lg')}</span><div><input type="file" id="s-avatar" accept="image/*" hidden><button class="btn sm" type="button" id="s-av-btn">Add a profile photo</button> <button class="btn sm" type="button" id="s-av-del" hidden>Remove</button><small class="hint" style="display:block">Optional. You can add or change it later.</small></div></div>
       <label for="s-pass">Password <small>At least 6 characters</small><input id="s-pass" type="password" autocomplete="new-password" required></label>
       <label for="s-conf">Confirm password<input id="s-conf" type="password" autocomplete="new-password" required></label>
-      <label for="s-email">Email for delivery receipts <small>Optional — leave blank to skip email receipts</small><input id="s-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
     </div>
     <fieldset class="roles"><legend>Gender <small>Used for safety. Only approved female runners can enter female hostels.</small></legend><label class="check"><input type="radio" name="gender" value="female"><span>Female</span></label><label class="check"><input type="radio" name="gender" value="male"><span>Male</span></label></fieldset>
     <fieldset class="roles"><legend>I mainly want to</legend><label class="check"><input type="radio" name="role" value="requester" checked><span>Request errands<small>Get food, parcels and more delivered</small></span></label><label class="check"><input type="radio" name="role" value="runner"><span>Run errands<small>Deliver for other students and earn</small></span></label></fieldset>
@@ -254,7 +253,7 @@ function bindAuth(){
     e.preventDefault(); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.insertAdjacentHTML('afterbegin', ico('loader-circle','spin')); err('');
     try{
       if(e.target.id === 'loginForm') await doLogin($('#l-user').value, $('#l-pass').value);
-      else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, gender:(document.querySelector('[name=gender]:checked') || {}).value || '', email:($('#s-email') || {}).value || ''}, 'member');
+      else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''}, 'member');
       if(e.target.id === 'signupForm'){ S.next = null; lsSet(modeKey(), (document.querySelector('[name=role]:checked') || {}).value || 'requester'); renderAuth(); }
       toast(e.target.id === 'loginForm' ? 'Logged in' : 'Welcome to LaZy Nile'); goNext();
     }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove(); }
@@ -285,7 +284,6 @@ function viewAccount(){
       <label for="pay-bank">Bank<input id="pay-bank" value="${esc(pay.bank)}" placeholder="Moniepoint"></label>
       <label for="pay-acct">Account number<input id="pay-acct" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(pay.account)}" placeholder="10 digits"></label>
       <label for="pay-name">Account name<input id="pay-name" value="${esc(pay.accName)}"></label>
-      <label for="pay-email">Email for receipts <small>Optional</small><input id="pay-email" type="email" value="${esc(ME.email || '')}" placeholder="you@example.com"></label>
     </div><div><button class="btn sm" type="submit">Save payout details</button></div></form>
     ${ratingRow()}
     <div class="price-row"><span>Runner record</span><b>${t.done} delivered · ${t.cancels} cancelled · ${t.noshows} no-show${t.noshows === 1 ? '' : 's'}</b></div>
@@ -367,10 +365,9 @@ function bindAccount(){
       return;
     }
     if(e.target.id === 'payForm'){
-      const bank = $('#pay-bank').value.trim(), acct = $('#pay-acct').value.trim(), accName = $('#pay-name').value.trim(), email = $('#pay-email').value.trim();
+      const bank = $('#pay-bank').value.trim(), acct = $('#pay-acct').value.trim(), accName = $('#pay-name').value.trim();
       if(acct && !/^[0-9]{10}$/.test(acct)) return toast('Account number must be 10 digits.');
-      if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Enter a valid email, or leave it blank.');
-      try{ await patchUser(ME.username, {bank, account:acct, accName, email}); setPay({bank, account:acct, accName, matric:ME.matric}); ME.bank = bank; ME.account = acct; ME.accName = accName; ME.email = email; toast('Payout details saved to your account'); }
+      try{ await patchUser(ME.username, {bank, account:acct, accName}); setPay({bank, account:acct, accName, matric:ME.matric}); ME.bank = bank; ME.account = acct; ME.accName = accName; toast('Payout details saved to your account'); }
       catch(_){ toast('Could not save. Try again.'); }
       return;
     }
