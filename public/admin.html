@@ -243,7 +243,7 @@ function render(){
       try{
         if(e.target.id === 'annForm'){ await setAnnounce($('#ann').value.trim()); toast('Banner updated'); }
         if(e.target.id === 'taskFindForm'){ taskQ = $('#task-q').value; render(); }
-        if(e.target.dataset && e.target.dataset.supForm){ const v = e.target.reply.value.trim(); if(v){ await setSupportStatus(e.target.dataset.supForm, 'replied', v.slice(0, 2000)); logAudit('replied to support message', e.target.dataset.supForm); toast('Reply sent'); } }
+        if(e.target.dataset && e.target.dataset.supForm){ const v = ((e.target.elements.namedItem('reply') || {}).value || '').trim(); if(v){ await setSupportStatus(e.target.dataset.supForm, 'replied', v.slice(0, 2000)); logAudit('replied to support message', e.target.dataset.supForm); toast('Reply sent'); } }
         if(e.target.id === 'codeForm'){
           const code = $('#pc-code').value.trim().toUpperCase(), pct = +$('#pc-pct').value, maxUses = +$('#pc-max').value || 0, exp = $('#pc-exp').value;
           if(!/^[A-Z0-9-]{2,20}$/.test(code)) return toast('Code must be 2-20 letters, numbers or dashes.');

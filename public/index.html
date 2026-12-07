@@ -721,7 +721,9 @@ function bindBoard(){
       });
     }
   };
+  const bqOnSubmit = app.onsubmit;
   app.onsubmit = async e => {
+    if(e.target.id === 'bqForm' && bqOnSubmit){ bqOnSubmit(e); return; }
     const f = e.target.closest('[data-acc-form]'); if(!f) return; e.preventDefault();
     const d = Object.fromEntries(new FormData(f)); const id = f.dataset.accForm;
     const cur = get(id);
