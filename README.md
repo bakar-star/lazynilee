@@ -1,7 +1,31 @@
 # NileDash
 
-Static campus-task web app (`index.html` + `admin.html`, shared `core.js`/`icons.js`/`styles.css`)
-backed by Firebase Auth + Cloud Firestore. Deployed on GitHub Pages from `main`.
+Static campus-task web app backed by Firebase Auth + Cloud Firestore.
+Deployed on Firebase Hosting (primary) and GitHub Pages (mirror).
+
+## Repository layout
+
+```
+firebase.json        hosting (public/) + rules wiring — deploy config
+.firebaserc          default Firebase project (lazy-nile)
+rules/firestore.rules  Firestore security rules (status-machine orders)
+public/              everything the browser loads (hosting root)
+  index.html           the app
+  admin.html           admin page (settlements, verification, promos)
+  404.html             GitHub Pages deep-link shim (?p= restore)
+  manifest.webmanifest PWA manifest
+  sw.js                service worker (app-shell cache)
+  js/core.js           shared data/auth/helpers layer
+  js/icons.js          icon set
+  js/firebase-config.js  Firebase project config
+  css/styles.css       all styles
+  icons/               app icons + favicon
+```
+
+GitHub Pages: set **Settings → Pages → Source** to `main` branch, **`/public`
+folder** (one-time setting) so deep links like `/chat/<id>` resolve via the
+`404.html` shim. Firebase Hosting needs no setting — `firebase.json` points
+`hosting.public` at `public/` and rewrites `**` to `/index.html`.
 
 ## Firebase setup checklist
 
@@ -16,7 +40,7 @@ In the Firebase Console for project `lazy-nile`:
 
 ## Firestore rules
 
-`firestore.rules` (drafted from the app's actual queries/writes) + `firebase.json`.
+`rules/firestore.rules` (drafted from the app's actual queries/writes) + `firebase.json`.
 Deploy either way:
 
 ```sh
@@ -26,7 +50,7 @@ firebase use lazy-nile
 firebase deploy --only firestore:rules
 ```
 
-…or paste the contents of `firestore.rules` into
+…or paste the contents of `rules/firestore.rules` into
 **Firestore Database → Rules → Publish**. Publishing takes effect immediately —
 test signup/login/order/chat with a throwaway account right after.
 
@@ -35,15 +59,17 @@ verified/suspended flags), admin-only settings/settlements/audit reads,
 participant-only chat + contacts, and order updates limited to operational fields
 with the 40% cut immutable after delivery.
 
-**Known residual exposure:** order documents contain courier phone/bank details and
-the handover PIN, and every signed-in user loads recent orders (courier board).
-The UI only reveals these to participants, but the data is in each user's snapshot.
-Closing this properly means moving those fields to a participant-only subcollection
-(like `contacts`) — a follow-up refactor, not done yet.
+**Privacy:** order documents are readable by every signed-in user (the board),
+so they never contain secrets — courier phone/bank details and the handover PIN
+live in the participants-only `contacts/{orderId}` record. Order writes follow a
+status machine (actor + from→to status + allowed fields per transition), promo
+codes are validated against `settings/main` at creation, and text/photo inputs
+are size-bounded. Deploy rules and hosting together (`firebase deploy`) so the
+app code and rules land in the same window.
 
 ## PWA
 
-Installable via `manifest.webmanifest` + `sw.js` (registered from `core.js`).
+Installable via `manifest.webmanifest` + `sw.js` (registered from `public/js/core.js`).
 Display mode is `standalone` (with `display_override` preferring it): the installed
 app fills the screen with no browser chrome, while the system status/notification
 bar (top) and navigation bar (bottom) remain visible — the app's own header/tab bar
@@ -63,7 +89,7 @@ push backend (no FCM/server), so "couriers are being notified" means in-app only
 
 - **Notification inbox** (`#inbox`, bell in the header with unread badge):
   events are derived client-side from live order data (`deriveNotifs` in
-  `core.js`) — acceptances, price confirmations, "item bought", deliveries,
+  `public/js/core.js`) — acceptances, price confirmations, "item bought", deliveries,
   report updates, settlement due, urgent tasks waiting on your pickup
   spots. Read state is per-browser. No extra collection or server needed.
 - **Board search & filters**: text search (item/spot/name/room/notes),
@@ -74,7 +100,7 @@ push backend (no FCM/server), so "couriers are being notified" means in-app only
 - **Privacy self-service** (Account page): "Download my data" exports profile
   (password hash/salt stripped), orders, posts and your chat messages as JSON.
   "Delete my account" cancels your open tasks, deletes the profile and the
-  Auth user. Publish the updated `firestore.rules` for the delete to be allowed.
+  Auth user. Publish the updated `rules/firestore.rules` for the delete to be allowed.
 - **Location sharing (lite)**: "Share my location" chip in chat shows an
   OpenStreetMap embed and drops a Google Maps link into the chat. Nothing is
   stored. (A live moving map would need a presence backend — later.)
@@ -95,11 +121,11 @@ Note: there is deliberately **no Cloud Functions code** in this repo.
 Functions require the Blaze (pay-as-you-go) plan, and everything the site
 needs works client-side (expiry, release timing and inbox notifications are
 derived from order data). Deploy with plain `firebase deploy` on the free
-plan — publish the updated `firestore.rules` (`firebase deploy --only
+plan — publish the updated `rules/firestore.rules` (`firebase deploy --only
 firestore:rules`) so self-service deletion, referral counts and group joins
 are permitted.
 
 ## TODO (needs a human value)
 
-- `SUPPORT_PHONE` in `core.js` is still the placeholder `2340000000000` — replace
+- `SUPPORT_PHONE` in `public/js/core.js` is still the placeholder `2340000000000` — replace
   with the real NileDash support/WhatsApp number. Every support button uses it.

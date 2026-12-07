@@ -2,6 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>document.write('<base href="' + (location.pathname.indexOf('/lazynilee') === 0 ? '/lazynilee/' : '/') + '">');</script>
 <title>NileDash — Campus tasks, handled by students</title>
 <meta name="description" content="NileDash — campus tasks, handled by students. Request anything from the food court or anywhere around campus, and a nearby courier brings it to your hostel.">
 <meta property="og:type" content="website">
@@ -17,7 +18,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="NileDash">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="css/styles.css">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#0B5D5A">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A1319">
 </head><body>
@@ -35,9 +36,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js"></script>
-<script src="icons.js"></script>
-<script src="core.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/core.js"></script>
 <script>
 $('#logoMark').innerHTML = LOGO;
 function hideOv(el){
