@@ -1,11 +1,11 @@
-/* LaZy Nile shared code: used by index.html and admin.html */
+/* NileDash shared code: used by index.html and admin.html */
 const BASE_FEE = 1000, CUT = 0.4;
 /* ---- tunable rules (change here) ---- */
 const EXPIRE_MS = 30*60000;        /* open orders expire after 30 min with no courier */
 const BUMP_FEE = 300;              /* "repost with +N" */
 const BUMP_AFTER_MS = 10*60000;    /* customer can bump a still-open order after this */
 const URGENT_NUDGE_MS = 8*60000;   /* urgent orders still open after this get pushed to couriers */
-const SETTLE_DAYS = 2;             /* couriers should settle LaZy's 40% within this many days */
+const SETTLE_DAYS = 2;             /* couriers should settle NileDash's 40% within this many days */
 const STRIKE_WARN = 3;             /* cancellations + no-shows before the admin sees a red flag */
 const ORDER_WINDOW_DAYS = 90;      /* Firestore: every signed-in user live-loads orders created in this window (fewer reads) plus all of their own */
 const REQUIRE_PRICE_CONFIRM = true;  /* true = courier must send an item price and the customer must confirm it before "Item bought" */
@@ -46,7 +46,7 @@ function strikesOf(uid){
   return {cancels, noshows, strikes: cancels + noshows, done};
 }
 const durFmt = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m < 60 ? m + ' min' : (m / 60).toFixed(1).replace(/\.0$/, '') + ' hr'; };
-const SUPPORT_PHONE = '2340000000000'; /* TODO: put the LaZy Nile support number here, e.g. 2348012345678 */
+const SUPPORT_PHONE = '2340000000000'; /* TODO: put the NileDash support number here, e.g. 2348012345678 */
 const intl = p => { p = String(p||'').replace(/\D/g,''); return p.startsWith('0') ? '234' + p.slice(1) : p; };
 const waLink = (p, t) => 'https://wa.me/' + intl(p) + (t ? '?text=' + encodeURIComponent(t) : '');
 const QUICK = {runner:["I'm at the vendor",'On my way','Outside','Item unavailable'], customer:["I'm coming down",'Please wait','Thank you']};
@@ -173,9 +173,9 @@ async function initData(){
       firebase.initializeApp(cfg); db = firebase.firestore(); auth = firebase.auth();
       try{ db.enablePersistence({synchronizeTabs:true}).catch(() => {}); }catch(_){}
     } else if(window.firebase){
-      console.error('[LaZy Nile] Firebase SDK loaded but no config found: window.FIREBASE_CONFIG is undefined. Check firebase-config.js -- falling back to local-only mode.');
+      console.error('[NileDash] Firebase SDK loaded but no config found: window.FIREBASE_CONFIG is undefined. Check firebase-config.js -- falling back to local-only mode.');
     }
-  }catch(e){ console.error('[LaZy Nile] Firebase init failed -- falling back to local-only mode:', e); db = null; auth = null; }
+  }catch(e){ console.error('[NileDash] Firebase init failed -- falling back to local-only mode:', e); db = null; auth = null; }
   if(!db){
     local.load(); S.ready = true;
     window.addEventListener('storage', () => { local.load(); notify(); chatSubs.forEach(f => f()); });
@@ -191,7 +191,7 @@ const ordSrc = {};
 /* a live listener failed (offline, permission-denied, ...): surface the
    "trouble reaching live data" banner instead of silently showing stale data.
    Any successful orders snapshot clears it again. */
-function dataErr(e){ console.warn('[LaZy Nile] live data listener error:', e && (e.code || e.message)); if(!S.timeout){ S.timeout = true; notify(); } }
+function dataErr(e){ console.warn('[NileDash] live data listener error:', e && (e.code || e.message)); if(!S.timeout){ S.timeout = true; notify(); } }
 function mergeOrders(){ const m = new Map(); Object.values(ordSrc).forEach(a => a.forEach(o => m.set(o.id, o))); S.orders = [...m.values()]; if(S.timeout) S.timeout = false; notify(); }
 function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); mergeOrders(); }, dataErr)); }
 function startShared(){
@@ -279,7 +279,7 @@ async function doLogin(username, pw){
     u = await getUser(username);
     if(!u || (await hashPw(pw, u.salt)) !== u.hash) throw new Error('Username or password is incorrect.');
   }
-  if(u.suspended){ if(auth) await auth.signOut(); throw new Error('This account is suspended. Contact LaZy Nile support.'); }
+  if(u.suspended){ if(auth) await auth.signOut(); throw new Error('This account is suspended. Contact NileDash support.'); }
   setMe(u);
 }
 async function createAccount(d, role){
@@ -355,7 +355,7 @@ async function flushQueue(){ while(QUEUE.length){ try{ await chatSend(QUEUE[0]);
 window.addEventListener('online', () => { toast('Back online'); flushQueue(); });
 window.addEventListener('offline', () => toast("You're offline. Messages will send when you reconnect."));
 function badgeOf(n){ return n >= 50 ? ico('trophy') + '50+ deliveries' : n >= 25 ? ico('medal') + '25 deliveries' : n >= 5 ? ico('bike') + '5 deliveries' : ''; }
-async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'LaZy Nile', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
+async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'NileDash', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
 
 /* ---------- privacy: customer phone is only visible to the courier while the item is bought and on the way ---------- */
 const phoneVisible = (o, u) => !!(u && o && (o.uid === u.username || (o.runner && o.runner.uid === u.username && o.status === 'bought')));
@@ -489,7 +489,7 @@ function deriveNotifs(me, orders, settled, now){
     if(myRun){
       if(o.price && o.price.at && !o.price.confirmedAt && o.status === 'taken') out.push({key:'pricewait:' + o.id + ':' + o.price.msgId, at:o.price.at, type:'pricewait', oid:o.id, title:'Waiting for price confirmation', body:'You sent ' + naira(o.price.amount) + ' for ' + o.item});
       if(o.paid && o.paid.at && !o.received) out.push({key:'paid:' + o.id + ':' + o.paid.at, at:o.paid.at, type:'paid', oid:o.id, title:'Customer paid', body:'Confirm receipt for ' + o.item + ' when the money lands'});
-      if(o.status === 'done' && o.doneAt && cutFor(o) > 0 && !settled[o.id]) out.push({key:'settle:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'settle', oid:o.id, title:'Settlement due', body:'You owe LaZy Nile ' + naira(cutFor(o)) + ' for ' + o.item});
+      if(o.status === 'done' && o.doneAt && cutFor(o) > 0 && !settled[o.id]) out.push({key:'settle:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'settle', oid:o.id, title:'Settlement due', body:'You owe NileDash ' + naira(cutFor(o)) + ' for ' + o.item});
       if(o.status === 'open') {} /* courier can't be courier of an open order */
     }
     if(!mine && !myRun && o.status === 'open' && o.urgent && isDue(o) && !isExpired(o) && canTake(o, me) && waitedMs(o) >= URGENT_NUDGE_MS && (mySpots.has(o.from) || (o.from2 && mySpots.has(o.from2))))

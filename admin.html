@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>LaZy Nile Admin</title>
+<title>NileDash Admin</title>
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#0B5D5A">
@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="styles.css">
 </head><body>
 <header><div class="bar">
-  <a class="logo" href="admin.html"><span id="logoMark"></span><span>LaZy Nile<small>Admin</small></span></a>
+  <a class="logo" href="admin.html"><span id="logoMark"></span><span>NileDash<small>Admin</small></span></a>
   <nav class="adminnav" aria-label="Admin"><a href="index.html"><span id="backIc"></span>Back to site</a></nav>
   <div class="auth" id="auth"></div>
 </div></header>
@@ -67,7 +67,7 @@ function viewSetup(){
 }
 function viewLogin(){
   const wrong = ME && ME.role !== 'admin';
-  return pageHead('Admins only', 'Admin sign in', 'The settlement ledger is for the LaZy Nile team.') + `<div class="panel" style="max-width:520px"><form id="loginForm" novalidate>
+  return pageHead('Admins only', 'Admin sign in', 'The settlement ledger is for the NileDash team.') + `<div class="panel" style="max-width:520px"><form id="loginForm" novalidate>
     ${wrong ? `<p class="note">You are signed in as ${esc(ME.name)}, who is not an admin. Sign in with an admin account below.</p>` : ''}
     <p class="note" id="authErr" role="alert" hidden></p>
     <label>Username<input id="l-user" autocomplete="username" autocapitalize="none" required></label>
@@ -77,7 +77,7 @@ function viewLogin(){
 let q = '';
 const matches = o => !q || [o.item, o.name, o.from, o.to, o.runner && o.runner.name].join(' ').toLowerCase().includes(q.toLowerCase());
 function csv(){
-  const rows = [['Date','Courier','From','To','Fee','Courier share','LaZy share','Settled']].concat(sorted().filter(o => o.status === 'done').map(o => [new Date(o.doneAt||o.createdAt).toISOString().slice(0,10), o.runner?.name||'', o.from, o.to, o.fee, o.fee-cutFor(o), cutFor(o), S.settled[o.id] ? 'yes' : 'no']));
+  const rows = [['Date','Courier','From','To','Fee','Courier share','NileDash share','Settled']].concat(sorted().filter(o => o.status === 'done').map(o => [new Date(o.doneAt||o.createdAt).toISOString().slice(0,10), o.runner?.name||'', o.from, o.to, o.fee, o.fee-cutFor(o), cutFor(o), S.settled[o.id] ? 'yes' : 'no']));
   const t = rows.map(r => r.map(x => '"' + String(x).replace(/"/g,'""') + '"').join(',')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], {type:'text/csv'})); a.download = 'lazynile-ledger.csv'; a.click();
 }
@@ -106,7 +106,7 @@ function analytics(){
   const closed = done.length + cancelled + expired, reposted = all.filter(o => o.bumps).length;
   const drops = all.reduce((x, o) => x + (o.dropLog || []).length, 0);
   return `<section class="admin-sec"><h2>Analytics</h2>
-    <div class="stats">${stat(naira(gross), 'Delivery fees (done)')}${stat(naira(lazy), 'LaZy Nile revenue')}${stat(naira(lazy - settledAmt), 'Revenue not yet collected')}${stat(done.length ? naira(gross / done.length) : '—', 'Average fee')}</div>
+    <div class="stats">${stat(naira(gross), 'Delivery fees (done)')}${stat(naira(lazy), 'NileDash revenue')}${stat(naira(lazy - settledAmt), 'Revenue not yet collected')}${stat(done.length ? naira(gross / done.length) : '—', 'Average fee')}</div>
     <div class="two"><div class="panel"><h3>Fees, last 7 days</h3>${bars}</div>
     <div class="panel"><h3>Customers</h3><div class="price-row"><span>Customers who ordered</span><b>${everOrdered}</b></div><div class="price-row"><span>With a delivered order</span><b>${custs.length}</b></div><div class="price-row"><span>Repeat customers (2+ deliveries)</span><b>${repeat.length}${custs.length ? ' · ' + Math.round(repeat.length / custs.length * 100) + '%' : ''}</b></div>${top ? '<h3 style="margin-top:10px">Most loyal</h3>' + top : '<p class="hint">No repeat customers yet.</p>'}</div></div>
     <div class="two" style="margin-top:14px"><div class="panel"><h3>Speed</h3><div class="price-row"><span>Average time to accept</span><b>${acc.length ? durFmt(avg(acc)) : '—'}</b></div><div class="price-row"><span>Median time to accept</span><b>${acc.length ? durFmt(med(acc)) : '—'}</b></div><div class="price-row"><span>Accepted within 10 min</span><b>${acc.length ? Math.round(fast / acc.length * 100) + '%' : '—'}</b></div><div class="price-row"><span>Average accept to delivered</span><b>${del.length ? durFmt(avg(del)) : '—'}</b></div></div>
@@ -175,9 +175,9 @@ function viewDash(){
   const rows = done.map(o => `<tr><td>${new Date(o.doneAt||o.createdAt).toLocaleDateString('en-NG',{day:'numeric',month:'short'})}</td><td>${esc(o.runner?.name||'—')}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(o.fee)}</td><td class="n">${naira(o.fee-cutFor(o))}</td><td class="n">${naira(cutFor(o))}</td>
     <td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : `<button class="btn sm" data-settle="${o.id}" data-on="${S.settled[o.id] ? 0 : 1}">${S.settled[o.id] ? ico('rotate-ccw') + 'Undo settled' : 'Mark settled'}</button>`}</td></tr>`).join('');
   const rr = Object.entries(couriers).sort((a,b) => b[1].n - a[1].n).map(([k,r]) => `<tr><td>${esc(r.name)}</td><td class="n">${r.n}</td><td class="n">${naira(r.earned)}</td><td class="n">${naira(r.owes)}</td></tr>`).join('');
-  return pageHead('Admin', 'Settlements', 'Track the 40% each courier owes LaZy Nile and control promo periods.') + `
+  return pageHead('Admin', 'Settlements', 'Track the 40% each courier owes NileDash and control promo periods.') + `
     ${S.mode==='local' ? '<p class="note">Demo mode: this page reads orders saved in this browser. It will see orders from the main site only when both pages are opened from the same address.</p>' : ''}
-    <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
+    <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to NileDash</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
     <div class="panel switch" style="display:flex;margin-bottom:8px"><div><h3>Promo: couriers keep 100%</h3><p class="hint">Applies to deliveries marked done while it's on. Off means the usual 60/40 split.</p></div>
       <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
     <div class="panel"><h3>Promo codes</h3><p class="hint">Percentage off the delivery fee for the customer (the courier still earns the full fee, so you absorb the discount). Usage is counted from orders automatically.</p>
@@ -188,7 +188,7 @@ function viewDash(){
         <label>Max uses <small>blank = unlimited</small><input id="pc-max" inputmode="numeric" placeholder="50"></label>
         <label>Expires <small>optional</small><input id="pc-exp" type="date"></label>
       </div><div><button class="btn primary sm" type="submit">Create code</button></div></form></div>
-    <section class="admin-sec"><h2>Ledger</h2><div style="display:flex;gap:8px;margin-bottom:10px"><input id="search" style="flex:1" placeholder="Search orders, couriers, places" value="${esc(q)}"><button class="btn" id="csvBtn" type="button">Export CSV</button></div>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Courier</th><th>Route</th><th class="n">Fee</th><th class="n">Courier 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each courier owes appear here.</p></div>'}</section>
+    <section class="admin-sec"><h2>Ledger</h2><div style="display:flex;gap:8px;margin-bottom:10px"><input id="search" style="flex:1" placeholder="Search orders, couriers, places" value="${esc(q)}"><button class="btn" id="csvBtn" type="button">Export CSV</button></div>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Courier</th><th>Route</th><th class="n">Fee</th><th class="n">Courier 60%</th><th class="n">NileDash 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each courier owes appear here.</p></div>'}</section>
     ${extras()}
     ${rr ? `<section class="admin-sec"><h2>By courier</h2><div class="tbl"><table style="min-width:420px"><thead><tr><th>Courier</th><th class="n">Orders</th><th class="n">Earned</th><th class="n">Owes</th></tr></thead><tbody>${rr}</tbody></table></div></section>` : ''}`;
 }

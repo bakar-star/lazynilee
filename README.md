@@ -1,4 +1,4 @@
-# LaZy Nile
+# NileDash
 
 Static campus-task web app (`index.html` + `admin.html`, shared `core.js`/`icons.js`/`styles.css`)
 backed by Firebase Auth + Cloud Firestore. Deployed on GitHub Pages from `main`.
@@ -102,4 +102,4 @@ are permitted.
 ## TODO (needs a human value)
 
 - `SUPPORT_PHONE` in `core.js` is still the placeholder `2340000000000` — replace
-  with the real LaZy Nile support/WhatsApp number. Every support button uses it.
+  with the real NileDash support/WhatsApp number. Every support button uses it.
