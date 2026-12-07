@@ -1,5 +1,5 @@
 rules_version = '2';
-// LaZy Nile Firestore security rules — drafted from how the app actually reads/writes
+// NileDash Firestore security rules — drafted from how the app actually reads/writes
 // each collection (see core.js / index.html / admin.html). Deploy with:
 //   firebase deploy --only firestore:rules
 // or paste into Firebase Console > Firestore Database > Rules > Publish.
@@ -10,11 +10,13 @@ rules_version = '2';
 // the username is the doc id in `users` and in `admins`. Admins are promoted by
 // writing admins/{username} (see markAdmin in admin.html), never by self-service.
 //
-// Known residual exposure (documented, not solved by rules alone): order documents
-// contain runner phone/bank details and the handover PIN, and every signed-in user
-// loads recent orders (core.js startShared). Moving those fields to a
-// participant-only subcollection like `contacts` would close this; until then
-// orders are readable by any signed-in user at the data layer.
+// Privacy: order documents are readable by every signed-in user (the courier
+// board), so they must never contain secrets. Courier phone/bank details and
+// the 4-digit handover PIN live in contacts/{orderId}, readable only by the
+// customer, the assigned courier and admins. Order writes below form a strict
+// status machine: each transition may only touch its own fields, by its own
+// actor, with bounded values (fee/price ranges, rating ranges, text lengths,
+// append-only lists). Anything not listed is denied.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -40,6 +42,34 @@ service cloud.firestore {
         || (o.get('runner', null) != null && o.runner.uid == uname())
         || isAdmin());
     }
+    // ---- order status-machine helpers (update context only) ----
+    function isOwner() {
+      return resource.data.uid == uname();
+    }
+    function isRunner() {
+      return resource.data.get('runner', null) != null && resource.data.runner.uid == uname();
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function settings() {
+      return get(/databases/$(database)/documents/settings/main).data;
+    }
+    // Order-create promo check: the code must really exist in settings/main,
+    // be active and unexpired, and the discount must not exceed what the
+    // code's percentage allows (small tolerance for rounding).
+    function validPromo() {
+      let codes = settings().get('promoCodes', {});
+      let code = request.resource.data.promoCode;
+      return code in codes
+        && codes[code].get('active', true) != false
+        && (codes[code].get('expiresAt', 0) == 0
+            || request.resource.data.createdAt <= codes[code].expiresAt)
+        && request.resource.data.promoDiscount >= 0
+        && request.resource.data.promoDiscount <= request.resource.data.fee
+        && request.resource.data.promoDiscount
+             <= math.floor(request.resource.data.fee * codes[code].pct / 100) + 1;
+    }
 
     // ---- users/{username} -------------------------------------------------
     // Profile incl. phone, matric, ID photo, payout-adjacent data.
@@ -60,13 +90,16 @@ service cloud.firestore {
       // submission) may not escalate role/suspended, may only *request*
       // verification/clearance ('pending'), never grant it. Admins unrestricted
       // (verify/reject, female clearance, suspend/restore, promote to admin).
+      // Photo fields are size-bounded so a profile cannot be used as free storage.
       allow update: if isAdmin() || (isSelf(userId)
         && request.resource.data.role == resource.data.role
         && request.resource.data.get('suspended', false) == resource.data.get('suspended', false)
         && (request.resource.data.get('femaleStatus', '') == resource.data.get('femaleStatus', '')
             || request.resource.data.femaleStatus == 'pending')
         && (request.resource.data.get('vstatus', '') == resource.data.get('vstatus', '')
-            || request.resource.data.vstatus == 'pending'));
+            || request.resource.data.vstatus == 'pending')
+        && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000)
+        && (!('avatar' in request.resource.data) || request.resource.data.avatar.size() <= 60000));
       // Self-service account deletion (Account page) or admin moderation.
       allow delete: if isAdmin() || isSelf(userId);
     }
@@ -94,68 +127,219 @@ service cloud.firestore {
 
     // ---- orders/{id} ------------------------------------------------------
     // Every signed-in user live-loads orders from the last 90 days (runner board),
-    // plus their own and jobs they run — hence signed-in read. Writes are limited
-    // to the customer, the assigned runner, a runner claiming an open order, or
-    // an admin, and may only touch operational fields (never uid/createdAt/item/
-    // route/inside/when — those are fixed at creation).
+    // plus their own and jobs they run — hence signed-in read. Writes follow a
+    // status machine; each branch names its actor, its from->to status and the
+    // only fields it may touch. Identity/route fields (uid, createdAt, item,
+    // from, to, inside, when...) are fixed at creation and can never change.
     match /orders/{orderId} {
       allow get, list: if signedIn();
       allow create: if signedIn()
         && request.resource.data.uid == uname()
         && request.resource.data.status == 'open'
-        && !('cut' in request.resource.data)
-        && !('runner' in request.resource.data)
-        && !('pin' in request.resource.data);
+        && request.resource.data.id is string && request.resource.data.id.size() <= 64
+        && request.resource.data.createdAt is int
+        && request.resource.data.fee is int
+        && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
+        && request.resource.data.keys().hasOnly(['id', 'createdAt', 'status', 'item',
+             'from', 'from2', 'when', 'to', 'room', 'notes', 'inside', 'urgent',
+             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount'])
+        && (!('groupMembers' in request.resource.data)
+            || request.resource.data.groupMembers.size() <= 20)
+        && (!('promoCode' in request.resource.data) || validPromo());
       allow update: if isAdmin()
-        // Group join/leave: any signed-in user may add/remove ONLY themselves
-        // in groupMembers, and only while the errand is still open.
+        // Courier claims an open task. The stored runner carries no phone/bank
+        // (those go to contacts/{id}); the PIN likewise never touches this doc.
         || (signedIn()
           && resource.data.status == 'open'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupMembers'])
+          && resource.data.uid != uname()
+          && request.resource.data.status == 'taken'
+          && request.resource.data.runner.uid == uname()
+          && !request.resource.data.runner.keys().hasAny(['phone', 'bank', 'account', 'accName', 'pin'])
+          && !('pin' in request.resource.data)
+          && changed().hasOnly(['status', 'takenAt', 'firstTakenAt', 'runner', 'claim']))
+        // Group join/leave: any signed-in user may add/remove ONLY themselves
+        // in groupMembers, and only while the task is still open.
+        || (signedIn()
+          && resource.data.status == 'open'
+          && changed().hasOnly(['groupMembers'])
+          && request.resource.data.groupMembers.size() <= 20
           && (uname() in request.resource.data.get('groupMembers', [])
               || uname() in resource.data.get('groupMembers', [])))
-        || (signedIn()
-          && (resource.data.uid == uname()
-            || (resource.data.get('runner', null) != null && resource.data.runner.uid == uname())
-            || (resource.data.status == 'open'
-                && request.resource.data.get('status', '') == 'taken'
-                && request.resource.data.runner.uid == uname()))
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['status', 'fee', 'bumpedAt', 'bumps', 'dropLog', 'runner',
-                         'pin', 'takenAt', 'firstTakenAt', 'claim', 'boughtAt', 'price',
-                         'paid', 'received', 'reports', 'custReview', 'review',
-                         'cut', 'doneAt', 'groupMembers', 'promoCode', 'promoDiscount'])
-          // The 40% cut is fixed when the runner marks the order delivered;
-          // nobody may rewrite it afterwards.
-          && (request.resource.data.get('cut', resource.data.get('cut', 0)) == resource.data.get('cut', 0)
-              || (resource.data.status == 'bought' && request.resource.data.status == 'done')));
+        // Customer cancels before the item is bought (also used by
+        // delete-my-account for the customer's open tasks).
+        || (isOwner()
+          && resource.data.status in ['open', 'taken']
+          && request.resource.data.status == 'cancelled'
+          && changed().hasOnly(['status', 'cancelledAt']))
+        // Customer reposts / bumps the fee while open: fee may only rise.
+        || (isOwner()
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'open'
+          && changed().hasOnly(['fee', 'bumpedAt', 'bumps'])
+          && request.resource.data.fee >= resource.data.fee
+          && request.resource.data.fee <= 1000000
+          && request.resource.data.get('bumps', 0) == resource.data.get('bumps', 0) + 1
+          && request.resource.data.get('bumps', 0) <= 50)
+        // Courier drops, or customer reposts after a no-show: taken -> open,
+        // runner/payment state stripped, exactly one dropLog entry appended.
+        || (resource.data.status == 'taken'
+          && (isOwner() || isRunner())
+          && request.resource.data.status == 'open'
+          && changed().hasOnly(['status', 'runner', 'pin', 'takenAt', 'paid',
+                                'received', 'claim', 'bumpedAt', 'dropLog'])
+          && !('runner' in request.resource.data)
+          && !('pin' in request.resource.data)
+          && request.resource.data.get('dropLog', []).size()
+               == resource.data.get('dropLog', []).size() + 1
+          && request.resource.data.get('dropLog', []).size() <= 50
+          && request.resource.data.dropLog[request.resource.data.dropLog.size() - 1].uid
+               == resource.data.runner.uid)
+        // Courier marks the item bought.
+        || (isRunner()
+          && resource.data.status == 'taken'
+          && request.resource.data.status == 'bought'
+          && changed().hasOnly(['status', 'boughtAt']))
+        // Courier sends the item price (before the customer confirms it).
+        || (isRunner()
+          && resource.data.status in ['taken', 'bought']
+          && changed().hasOnly(['price'])
+          && request.resource.data.price.by == uname()
+          && request.resource.data.price.amount is int
+          && request.resource.data.price.amount >= 1
+          && request.resource.data.price.amount <= 500000
+          && !('confirmedAt' in request.resource.data.price)
+          && !resource.data.get('price', {}).keys().hasAny(['confirmedAt']))
+        // Customer confirms the price: amount/message/sender must be untouched.
+        || (isOwner()
+          && changed().hasOnly(['price'])
+          && request.resource.data.price.amount == resource.data.price.amount
+          && request.resource.data.price.msgId == resource.data.price.msgId
+          && request.resource.data.price.by == resource.data.price.by
+          && 'confirmedAt' in request.resource.data.price)
+        // Customer marks the transfer as sent (optional receipt photo, bounded).
+        || (isOwner()
+          && resource.data.status in ['taken', 'bought']
+          && changed().hasOnly(['paid'])
+          && request.resource.data.paid.at is int
+          && (!('receipt' in request.resource.data.paid)
+              || request.resource.data.paid.receipt.size() <= 60000))
+        // Courier confirms the payment arrived.
+        || (isRunner()
+          && resource.data.status in ['taken', 'bought']
+          && changed().hasOnly(['received']))
+        // Either participant files a report: append-only, bounded.
+        || ((isOwner() || isRunner())
+          && changed().hasOnly(['reports'])
+          && request.resource.data.reports.size() == resource.data.get('reports', []).size() + 1
+          && request.resource.data.reports.size() <= 20
+          && request.resource.data.reports[request.resource.data.reports.size() - 1].by == uname()
+          && request.resource.data.reports[request.resource.data.reports.size() - 1].text.size() <= 1000)
+        // Courier rates the customer, once, after delivery.
+        || (isRunner()
+          && resource.data.status == 'done'
+          && changed().hasOnly(['custReview'])
+          && !('custReview' in resource.data)
+          && request.resource.data.custReview.stars is int
+          && request.resource.data.custReview.stars >= 1
+          && request.resource.data.custReview.stars <= 5
+          && request.resource.data.custReview.by == uname())
+        // Customer reviews the courier, once, after delivery.
+        || (isOwner()
+          && resource.data.status == 'done'
+          && changed().hasOnly(['review'])
+          && !('review' in resource.data)
+          && request.resource.data.review.stars is int
+          && request.resource.data.review.stars >= 1
+          && request.resource.data.review.stars <= 5
+          && request.resource.data.review.by == uname()
+          && request.resource.data.review.text.size() <= 500)
+        // Courier completes the handover (the app verifies the PIN against
+        // contacts/{id} inside its transaction). The 40% cut is fixed here:
+        // either 0 during a real promo, or ~40% of the fee — never rewritten.
+        || (isRunner()
+          && resource.data.status == 'bought'
+          && request.resource.data.status == 'done'
+          && changed().hasOnly(['status', 'doneAt', 'cut'])
+          && request.resource.data.cut is int
+          && request.resource.data.cut >= 0
+          && request.resource.data.cut <= resource.data.fee
+          && ((request.resource.data.cut == 0
+                && (resource.data.get('promoDiscount', 0) > 0
+                    || (exists(/databases/$(database)/documents/settings/main)
+                        && settings().get('promo', false) == true)))
+              || (request.resource.data.cut > 0
+                  && request.resource.data.cut >= resource.data.fee * 0.4 - 1
+                  && request.resource.data.cut <= resource.data.fee * 0.4 + 1)));
       allow delete: if isAdmin();
     }
 
     // ---- contacts/{orderId} -----------------------------------------------
-    // Customer phone number. Read: order participants (runner only sees it in the
-    // UI once the item is bought; the rule grants participants, the bought-only
-    // reveal is enforced in app code) and admins (who list all contacts).
+    // Sensitive per-task data: customer phone, courier phone/bank, handover PIN.
+    // Read: the order's customer and assigned courier (the bought-only reveal of
+    // the customer number is enforced in app code) and admins. List queries are
+    // constrained to the caller's own records (uid / courierUid), which is what
+    // the app's listeners use.
     match /contacts/{oid} {
       allow get: if isParticipant(oid);
-      allow list: if isAdmin();
-      allow create: if signedIn() && orderOf(oid).uid == uname();
-      allow update, delete: if isAdmin() || (signedIn() && orderOf(oid).uid == uname());
+      allow list: if isAdmin()
+        || resource.data.get('uid', '') == uname()
+        || resource.data.get('courierUid', '') == uname();
+      // Created by the customer with the order (customer phone only), or — for
+      // legacy orders that have no record yet — by the assigned courier.
+      allow create: if signedIn()
+        && ((orderOf(oid).uid == uname()
+             && request.resource.data.uid == uname()
+             && request.resource.data.get('courierUid', '') == ''
+             && request.resource.data.get('pin', '') == '')
+            || (orderOf(oid).get('runner', null) != null
+                && orderOf(oid).runner.uid == uname()
+                && request.resource.data.courierUid == uname()
+                && request.resource.data.get('uid', orderOf(oid).uid) == orderOf(oid).uid));
+      allow update: if isAdmin()
+        // Courier takes the task: fills only the courier fields, and only once
+        // the order itself shows them as the assigned runner.
+        || (signedIn()
+          && request.resource.data.get('courierUid', '') == uname()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['courierUid', 'courierName', 'courierPhone', 'bank',
+                         'account', 'accName', 'pin'])
+          && orderOf(oid).get('runner', null) != null
+          && orderOf(oid).runner.uid == uname())
+        // Courier fields are cleared when the courier drops the task or the
+        // customer reposts after a no-show — by the courier or the customer.
+        // Nobody may rewrite them to point at someone else.
+        || (signedIn()
+          && request.resource.data.get('courierUid', '') == ''
+          && (resource.data.get('courierUid', '') == uname()
+              || orderOf(oid).uid == uname())
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['courierUid', 'courierName', 'courierPhone', 'bank',
+                         'account', 'accName', 'pin']));
+      allow delete: if isAdmin()
+        || (signedIn() && orderOf(oid).uid == uname());
     }
 
     // ---- posts/{id} -------------------------------------------------------
     match /posts/{postId} {
       allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.uid == uname();
-      // Replies append to the post doc; author/createdAt can never change.
+      allow create: if signedIn()
+        && request.resource.data.uid == uname()
+        && request.resource.data.text.size() <= 2000;
+      // Replies are append-only; author/createdAt can never change, and the
+      // reply must be the caller's own, bounded in count and length.
       allow update: if signedIn()
         && request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies'])
+        && request.resource.data.replies.size() == resource.data.get('replies', []).size() + 1
+        && request.resource.data.replies.size() <= 100
+        && request.resource.data.replies[request.resource.data.replies.size() - 1].uid == uname()
+        && request.resource.data.replies[request.resource.data.replies.size() - 1].text.size() <= 1000;
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
     }
 
     // ---- settled/{orderId} ------------------------------------------------
-    // "Runner has paid LaZy's 40%" markers, toggled only from the admin page.
+    // "Runner has paid NileDash's 40%" markers, toggled only from the admin page.
     match /settled/{id} {
       allow read: if signedIn();
       allow write: if isAdmin();
@@ -173,10 +357,13 @@ service cloud.firestore {
     // One chat per order. Only the customer/runner on that order (or an admin,
     // for dispute review) may read or send. 'system' messages are sent by a
     // participant's client, so the sender check is on the auth user, not m.uid.
+    // Text and voice payloads are size-bounded.
     match /messages/{id} {
       allow read: if isParticipant(resource.data.oid);
       allow create: if isParticipant(request.resource.data.oid)
-        && (request.resource.data.uid == uname() || request.resource.data.uid == 'system');
+        && (request.resource.data.uid == uname() || request.resource.data.uid == 'system')
+        && (!('text' in request.resource.data) || request.resource.data.text.size() <= 4000)
+        && (!('data' in request.resource.data) || request.resource.data.data.size() <= 1000000);
       // Messages are immutable: no update/delete grants.
     }
 

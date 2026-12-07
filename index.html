@@ -486,17 +486,17 @@ function orderCard(o){
     if((o.groupMembers || []).includes(ME.username)) body += `<div class="meta"><span>You are in this group. <button class="btn sm" type="button" data-leave="${esc(o.id)}">Leave group</button></span></div>`;
     if(o.promoCode) body += `<div class="meta"><span>${ico('gift')}Promo <b>${esc(o.promoCode)}</b> applied: −${naira(o.promoDiscount || 0)} off the fee</span></div>`;
   }
-  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(o.runner.phone)}</span><span>${(badgeOf(S.orders.filter(x => x.status==='done' && x.runner && x.runner.uid===o.runner.uid).length))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
+  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(S.orders.filter(x => x.status==='done' && x.runner && x.runner.uid===o.runner.uid).length))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
   const live = o.status === 'taken' || o.status === 'bought';
   if(o.price) body += `<div class="meta"><span>Item price: <b class="num">${naira(o.price.amount)}</b>${o.price.confirmedAt ? ' · confirmed · total with fee <b class="num">' + naira(o.price.amount + o.fee - (o.promoDiscount || 0)) + '</b>' : ' · waiting for the customer to confirm in chat'}</span></div>`;
-  if(mine && o.runner && o.runner.account && (live || o.status === 'done')) body += `<div class="meta pay"><span>Pay your courier: <b>${esc(o.runner.bank)} <span class="num">${esc(o.runner.account)}</span></b>${o.runner.accName ? ' · ' + esc(o.runner.accName) : ''}</span><button class="btn sm" data-copy-acct="${esc(o.runner.account)}">${ico('copy')}Copy account</button></div>`;
+  if(mine && o.runner && contactOf(o).account && (live || o.status === 'done')) body += `<div class="meta pay"><span>Pay your courier: <b>${esc(contactOf(o).bank || '')} <span class="num">${esc(contactOf(o).account)}</span></b>${contactOf(o).accName ? ' · ' + esc(contactOf(o).accName) : ''}</span><button class="btn sm" data-copy-acct="${esc(contactOf(o).account)}">${ico('copy')}Copy account</button></div>`;
   if(myRun && o.status === 'bought') body += `<div class="meta"><span>When you arrive, ask the customer for their 4-digit code to finish.</span></div>`;
-  if(live && mine && o.pin) body += `<div class="pin-box">${ico('key-round')}<div><span>Handover code</span><b class="num">${o.pin}</b></div><small>Give it to the courier only when you get your order.</small></div>`;
+  if(live && mine && myPin(o)) body += `<div class="pin-box">${ico('key-round')}<div><span>Handover code</span><b class="num">${esc(myPin(o))}</b></div><small>Give it to the courier only when you get your order.</small></div>`;
   if(live || o.status === 'done'){
     const pd = `<span class="st ${o.paid ? 'ok' : ''}">${ico(o.paid ? 'circle-check' : 'circle')}${o.paid ? 'Customer paid' : 'Not paid yet'}</span>`, rc = `<span class="st ${o.received ? 'ok' : ''}">${ico(o.received ? 'circle-check' : 'circle')}${o.received ? 'Courier received' : 'Payment not confirmed'}</span>`;
     body += `<div class="meta">${pd}${rc}${o.paid && o.paid.receipt ? `<a href="${o.paid.receipt}" target="_blank" rel="noopener">View receipt</a>` : ''}</div>`;
   }
-  if(o.runner && (mine || (myRun && phoneVisible(o, ME)))){ const peerPh = mine ? o.runner.phone : phoneOf(o); if(peerPh) body += `<div class="actions"><a class="btn sm" href="tel:${esc(peerPh)}">${ico('phone')}Call</a><a class="btn sm" href="${waLink(peerPh, 'Hi, about the NileDash order: ' + o.item)}" target="_blank" rel="noopener">${ico('message-circle')}WhatsApp</a></div>`; }
+  if(o.runner && (mine || (myRun && phoneVisible(o, ME)))){ const peerPh = mine ? myCourierPhone(o) : phoneOf(o); if(peerPh) body += `<div class="actions"><a class="btn sm" href="tel:${esc(peerPh)}">${ico('phone')}Call</a><a class="btn sm" href="${waLink(peerPh, 'Hi, about the NileDash order: ' + o.item)}" target="_blank" rel="noopener">${ico('message-circle')}WhatsApp</a></div>`; }
   if(o.status === 'done' && myRun) body += `<div class="meta"><span>You earned <b class="num">${naira(o.fee - cutFor(o))}</b></span><span>${cutFor(o) ? 'Settle <b class="num">' + naira(cutFor(o)) + '</b> with NileDash' : 'No settlement (promo)'}</span></div>`;
   let acts = `<button class="btn sm" data-copy="${o.id}">${ico('copy')}Copy for WhatsApp</button>`;
   if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : lsGet('lazynile_online_' + ME.username, true) === false ? '<span class="hint" style="align-self:center">Go online to accept</span>' : `<button class="btn primary sm" data-accept="${o.id}">${ico('check')}Accept this order</button>`) + acts + (mine ? `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
@@ -643,7 +643,7 @@ function bindBoard(){
     if(t.dataset.noshow){
       const cur = get(t.dataset.noshow); if(!cur || cur.status !== 'taken' || !cur.runner) return;
       return confirmBox('Courier did not show up?', cur.runner.name + ' gets a no-show mark on their record and your task goes back on the board.', 'Yes, repost it', async () => {
-        try{ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'noshow'}]}; }); sysMsg(cur.id, cur.runner.name + ' did not show up. The task is back on the board.'); toast('Reposted. The courier got a no-show mark.'); }
+        try{ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'noshow'}]}; }); sysMsg(cur.id, cur.runner.name + ' did not show up. The task is back on the board.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Reposted. The courier got a no-show mark.'); }
         catch(_){ toast('Could not update'); }
       });
     }
@@ -655,7 +655,7 @@ function bindBoard(){
       el.onclick = e => { if(e.target.closest('[data-ask-close]')){ hideOv(el); } };
       $('#payForm').onsubmit = async e => { e.preventDefault(); const f = $('#pay-f').files[0]; let receipt = ''; try{ if(f) receipt = await compressImage(f, 45000); }catch(_){} hideOv(el); const pn = await upd(id, c => ({...c, paid:{at:Date.now(), receipt}}), 'Marked as paid'); if(pn) sysMsg(id, 'Customer says they have paid.'); }; return; }
     if(t.dataset.received){ await upd(t.dataset.received, c => ({...c, received:Date.now()}), 'Payment confirmed'); return sysMsg(t.dataset.received, 'Courier confirmed payment received.'); }
-    if(t.dataset.report){ const id = t.dataset.report; return askText('Report a problem', 'Describe what went wrong. NileDash will review it and handle any refund.', v => upd(id, c => ({...c, reports:[...(c.reports||[]), {id:'r' + Date.now().toString(36), status:'open', history:[], by:ME.username, name:ME.name, text:v, at:Date.now(), against: c.uid === ME.username ? ((c.runner && c.runner.uid) || '') : c.uid}]}), 'Report sent to NileDash')); }
+    if(t.dataset.report){ const id = t.dataset.report; return askText('Report a problem', 'Describe what went wrong. NileDash will review it and handle any refund.', v => upd(id, c => ({...c, reports:[...(c.reports||[]), {id:'r' + Date.now().toString(36), status:'open', history:[], by:ME.username, name:ME.name, text:v.slice(0,1000), at:Date.now(), against: c.uid === ME.username ? ((c.runner && c.runner.uid) || '') : c.uid}]}), 'Report sent to NileDash')); }
     if(t.dataset.ratecust){ const id = t.dataset.ratecust;
       return askText('Rate this customer', 'Enter 1 to 5 stars. Other couriers see the average.', v => { const n = parseInt(v); if(!(n >= 1 && n <= 5)) return toast('Enter a number from 1 to 5.'); upd(id, c => ({...c, custReview:{stars:n, at:Date.now(), by:ME.username}}), 'Thanks. Customer rated.'); }); }
     if(t.dataset.block){ const cur = get(t.dataset.block); if(!cur) return;
@@ -665,14 +665,14 @@ function bindBoard(){
     if(t.hasAttribute('data-acc-cancel')){ acceptingId = null; editPay = false; return render(); }
     if(t.dataset.copyAcct) return copy(t.dataset.copyAcct, 'Account number copied');
     if(t.dataset.copy){ const o = get(t.dataset.copy); return o && copy(requestText(o), 'Request copied'); }
-    if(t.dataset.acceptText){ const o = get(t.dataset.acceptText); return o && o.runner && copy(acceptText(o, o.runner), 'Accept message copied'); }
+    if(t.dataset.acceptText){ const o = get(t.dataset.acceptText); return o && o.runner && copy(acceptText(o, {...o.runner, phone:contactOf(o).courierPhone || '', bank:contactOf(o).bank || '', account:contactOf(o).account || '', accName:contactOf(o).accName || ''}), 'Accept message copied'); }
     if(t.dataset.cancel){
       const cur = get(t.dataset.cancel); if(!cur || cur.status === 'done' || cur.status === 'cancelled') return;
       if(cur.status === 'bought'){ toast('The item is already bought. Use Report a problem instead.'); return; }
       const runnerDrop = cur.status === 'taken' && cur.uid !== ME.username;
       return confirmBox(runnerDrop ? 'Drop this task?' : 'Cancel this task?', runnerDrop ? 'It goes back on the board for other couriers and the customer is told. This is counted as a cancellation on your record.' : 'This cannot be undone.' + (cur.status === 'taken' ? ' Your courier will be told it was cancelled.' : ''), runnerDrop ? 'Yes, drop it' : 'Yes, cancel', async () => {
         try{
-          if(runnerDrop){ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'cancel'}]}; }); sysMsg(cur.id, cur.runner.name + ' dropped this task. It is back on the board for another courier.'); toast('Dropped. Back on the board.'); }
+          if(runnerDrop){ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'cancel'}]}; }); sysMsg(cur.id, cur.runner.name + ' dropped this task. It is back on the board for another courier.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Dropped. Back on the board.'); }
           else { await transactOrder(cur.id, c => { if(c.status === 'done' || c.status === 'cancelled' || c.status === 'bought') throw new Error('gone'); return {...c, status:'cancelled'}; }); sysMsg(cur.id, 'This task was cancelled.'); toast('Cancelled'); }
         }catch(_){ toast('Could not update'); }
       });
@@ -681,7 +681,7 @@ function bindBoard(){
       const cur = get(t.dataset.done); if(!cur || cur.status !== 'bought') return;
       return askText('Handover code', 'Ask the customer for their 4-digit code and enter it.', async v => {
         let o = null;
-        try{ o = await transactOrder(cur.id, c => { if(c.status !== 'bought') throw new Error('gone'); if(v !== c.pin) throw new Error('pin'); const n = {...c, status:'done', doneAt:Date.now()}; n.cut = S.promo ? 0 : Math.round(n.fee*CUT); return n; }); }
+        try{ o = await transactOrder(cur.id, c => { if(c.status !== 'bought') throw new Error('gone'); if(String(v).trim() !== (contactOf(c).pin || c.pin || '')) throw new Error('pin'); const n = {...c, status:'done', doneAt:Date.now()}; n.cut = S.promo ? 0 : Math.round(n.fee*CUT); return n; }); }
         catch(e){ return toast(e.message === 'pin' ? 'Wrong code. Ask the customer to check their order card.' : 'Could not update'); }
         sysMsg(o.id, 'Delivered. Thanks for using NileDash.');
         toast(o.cut ? `Delivered. Settle ${naira(o.cut)} with NileDash.` : 'Delivered. No settlement during the promo.');
@@ -700,7 +700,8 @@ function bindBoard(){
     try{ await patchUser(ME.username, {bank:d.bank, account:d.account, accName:d.accName || ''}); ME.bank = d.bank; ME.account = d.account; ME.accName = d.accName || ''; }catch(_){}
     /* matric stays only in the user doc (admin verification) — it was previously copied
        into every order doc that all signed-in users download */
-    const runner = {av:ME.avatar || '', name:d.name, phone:d.phone, eta:d.eta, uid:ME.username, bank:d.bank, account:d.account, accName:d.accName || '', verified:false};
+    const runner = {av:ME.avatar || '', name:d.name, eta:d.eta, uid:ME.username, verified:false};
+    const runnerFull = {...runner, phone:d.phone, bank:d.bank, account:d.account, accName:d.accName || ''};
     const reset = () => { sb.disabled = false; sb.textContent = 'Accept and get message'; };
     try{
       const fresh = await getUser(ME.username);
@@ -710,10 +711,15 @@ function bindBoard(){
       if(REQUIRE_VERIFIED && fresh.vstatus !== 'verified'){ toast('Get verified on your Account page before accepting tasks.'); return reset(); }
       runner.verified = fresh.vstatus === 'verified';
       if(!fresh.matric && d.matric){ await patchUser(ME.username, {matric:d.matric.trim().toUpperCase(), vstatus:fresh.vstatus || 'pending'}); refreshMe(); }
-      const r = await claimOrder(id, c => ({...c, status:'taken', takenAt:Date.now(), firstTakenAt:c.firstTakenAt || Date.now(), pin:String(1000 + Math.floor(Math.random()*9000)), runner}));
+      const pin = String(1000 + Math.floor(Math.random()*9000));
+      const r = await claimOrder(id, c => ({...c, status:'taken', takenAt:Date.now(), firstTakenAt:c.firstTakenAt || Date.now(), runner}));
       if(!r.ok){ acceptingId = null; editPay = false; toast('Another courier got this one first.'); return render(); }
-      const o = r.order; editPay = false; sysMsg(o.id, 'Courier accepted. ' + d.name + ' is on the way to ' + o.from + '.'); acceptingId = null; FILT.jobs = 'active'; location.hash = '#jobs';
-      const ok = await copy(acceptText(o, runner), 'Accepted. Message copied: paste it to the customer');
+      const o = r.order;
+      /* phone/bank/PIN live in the participants-only contacts record, never the order doc */
+      const cdata = {courierUid:ME.username, courierName:d.name, courierPhone:d.phone, bank:d.bank || '', account:d.account || '', accName:d.accName || '', pin};
+      for(let tries = 0; tries < 3; tries++){ try{ await putContact(o.id, cdata, true); break; }catch(_){ if(tries === 2) toast('Accepted, but your details could not be saved. Check your connection.'); } }
+      editPay = false; sysMsg(o.id, 'Courier accepted. ' + d.name + ' is on the way to ' + o.from + '.'); acceptingId = null; FILT.jobs = 'active'; location.hash = '#jobs';
+      const ok = await copy(acceptText(o, runnerFull), 'Accepted. Message copied: paste it to the customer');
       if(!ok) toast('Accepted. Tap "Copy accept message" on the order.');
     }catch(_){ toast('Could not accept. Try again.'); sb.disabled = false; sb.textContent = 'Accept and get message'; }
   };
@@ -793,6 +799,7 @@ document.addEventListener('click', async e => {
 });
 async function sendMsg(p){
   if(!CHAT.oid) return;
+  if(typeof p.text === 'string') p.text = p.text.slice(0, 4000);
   const m = {id:'m' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), oid:CHAT.oid, uid:ME.username, name:ME.name, at:Date.now(), type:'text', ...p};
   try{ await chatSend(m); return true; }
   catch(e){ if(m.type === 'text' && navigator.onLine === false){ QUEUE.push(m); toast('Offline. Message queued and will send automatically.'); return true; } toast('Could not send. Storage may be full or the connection dropped.'); return false; }
@@ -962,7 +969,7 @@ function heroPreview(){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span class="tag">${mine ? 'Your latest request' : 'Your current delivery'}</span>${bdg(ostat(o))}</div>
       <div><h3 style="overflow-wrap:anywhere">${esc(o.item)}</h3><p class="muted" style="font-size:.9rem;margin-top:4px">${esc(o.from)} → ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}${o.inside ? ' · inside hostel' : ''}</p></div>
       <ol class="track">${steps.map(([c,a,b,tm]) => `<li class="${c}"><i class="nd">${c === 'on' ? ico('check') : ''}</i><div><b>${a}</b>${b ? `<span>${b}</span>` : ''}</div><time>${tm}</time></li>`).join('')}</ol>
-      ${o.runner ? `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(o.runner.phone)}</span>${ratingChip(o.runner.uid)}</div>` : ''}
+      ${o.runner ? `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span>${ratingChip(o.runner.uid)}</div>` : ''}
       <div class="fee-box" style="padding:10px 14px"><span style="font-size:.9rem">Delivery fee</span><b style="font-size:1.25rem">${naira(o.fee)}</b></div>
       <div class="actions" style="display:grid;gap:8px">${acts.join('')}</div>
     </aside>`;
@@ -1044,7 +1051,7 @@ function bindFeed(){
     }
     if(f.dataset.reply){
       const i = f.querySelector('input'), text = i.value.trim(), p = S.posts.find(x => x.id === f.dataset.reply); if(!text || !p) return;
-      const reply = {uid:ME.username, name:ME.name, text, at:Date.now()};
+      const reply = {uid:ME.username, name:ME.name, text:text.slice(0,1000), at:Date.now()};
       try{ await transactPost(p.id, c => ({...c, replies:[...(c.replies || []), reply]})); render(); }
       catch(_){ toast('Could not send. Try again.'); }
     }
