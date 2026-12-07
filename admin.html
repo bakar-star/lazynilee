@@ -4,6 +4,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>LaZy Nile Admin</title>
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#0B5D5A">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A1319">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css">
 </head><body>
@@ -31,7 +35,13 @@ async function checkAdmin(){
     else if(lsGet('lazynile_admin', null)) return true;
     const legacy = await getUser('admin');
     return !!(legacy && legacy.role === 'admin');
-  }catch(e){ return false; }
+  }catch(e){
+    /* permission-denied here means rules won't let a logged-out visitor probe
+       admins/_first. In a locked-down deployment that almost certainly means an
+       admin already exists — show the login form, not first-time setup. (With the
+       bundled firestore.rules, _first is publicly readable and this never fires.) */
+    return !!(db && e && e.code === 'permission-denied');
+  }
 }
 async function markAdmin(username){
   if(db){ const b = db.batch(); b.set(db.doc('admins/_first'), {username, at: Date.now()}); b.set(db.doc('admins/' + username), {at: Date.now()}); await b.commit(); await patchUser(username, {role:'admin'}); await refreshMe(); }
@@ -161,10 +171,10 @@ function viewDash(){
   const settledAmt = done.filter(o => S.settled[o.id]).reduce((s,o) => s + cutFor(o), 0);
   const gross = done.reduce((s,o) => s + o.fee, 0);
   const runners = {};
-  done.forEach(o => { const k = o.runner ? o.runner.name : 'Unknown'; (runners[k] ||= {n:0, earned:0, owes:0}); runners[k].n++; runners[k].earned += o.fee - cutFor(o); if(!S.settled[o.id]) runners[k].owes += cutFor(o); });
+  done.forEach(o => { const k = o.runner ? (o.runner.uid || o.runner.name) : 'Unknown'; const e = (runners[k] ||= {name:o.runner ? o.runner.name : 'Unknown', n:0, earned:0, owes:0}); e.n++; e.earned += o.fee - cutFor(o); if(!S.settled[o.id]) e.owes += cutFor(o); });
   const rows = done.map(o => `<tr><td>${new Date(o.doneAt||o.createdAt).toLocaleDateString('en-NG',{day:'numeric',month:'short'})}</td><td>${esc(o.runner?.name||'—')}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(o.fee)}</td><td class="n">${naira(o.fee-cutFor(o))}</td><td class="n">${naira(cutFor(o))}</td>
     <td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : `<button class="btn sm" data-settle="${o.id}" data-on="${S.settled[o.id] ? 0 : 1}">${S.settled[o.id] ? ico('rotate-ccw') + 'Undo settled' : 'Mark settled'}</button>`}</td></tr>`).join('');
-  const rr = Object.entries(runners).sort((a,b) => b[1].n - a[1].n).map(([n,r]) => `<tr><td>${esc(n)}</td><td class="n">${r.n}</td><td class="n">${naira(r.earned)}</td><td class="n">${naira(r.owes)}</td></tr>`).join('');
+  const rr = Object.entries(runners).sort((a,b) => b[1].n - a[1].n).map(([k,r]) => `<tr><td>${esc(r.name)}</td><td class="n">${r.n}</td><td class="n">${naira(r.earned)}</td><td class="n">${naira(r.owes)}</td></tr>`).join('');
   return pageHead('Admin', 'Settlements', 'Track the 40% each runner owes LaZy Nile and control promo periods.') + `
     ${S.mode==='local' ? '<p class="note">Demo mode: this page reads orders saved in this browser. It will see orders from the main site only when both pages are opened from the same address.</p>' : ''}
     <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
@@ -200,9 +210,9 @@ function render(){
           await ua(un, {suspended: !!t.dataset.susp}, t.dataset.susp ? 'Suspended @' + un : 'Restored @' + un); logAudit(t.dataset.susp ? 'suspended user' : 'restored user', un);
         }
         if(t.dataset.case){ const o = S.orders.find(x => x.id === t.dataset.oid); if(o){ const i = +t.dataset.i, st = t.dataset.case, amt = st === 'refunded' ? Math.round(+(($('#ra-' + o.id + '-' + i) || {}).value) || 0) : 0;
-          await putOrder({...o, reports:(o.reports || []).map((r, k) => k === i ? {...r, status:st, reviewed:(st === 'closed' || st === 'refunded') ? Date.now() : r.reviewed, ...(st === 'refunded' ? {refund:amt} : {}), history:[...(r.history || []), {at:Date.now(), by:ME.username, status:st, ...(amt ? {amount:amt} : {})}]} : r)});
+          await transactOrder(o.id, c => ({...c, reports:(c.reports || []).map((r, k) => k === i ? {...r, status:st, reviewed:(st === 'closed' || st === 'refunded') ? Date.now() : r.reviewed, ...(st === 'refunded' ? {refund:amt} : {}), history:[...(r.history || []), {at:Date.now(), by:ME.username, status:st, ...(amt ? {amount:amt} : {})}]} : r)}));
           logAudit('case ' + st, o.id, o.item + (amt ? ' · refund ' + naira(amt) : '')); toast('Case set to ' + CASE[st]); } }
-        if(t.dataset.sosdone){ const o = S.orders.find(x => x.id === t.dataset.sosdone); if(o){ await putOrder({...o, sos:(o.sos || []).map((s, k) => k === +t.dataset.i ? {...s, resolvedAt:Date.now(), resolvedBy:ME.username} : s)}); logAudit('handled SOS', o.id, o.item); toast('SOS marked handled'); } }
+        if(t.dataset.sosdone){ const o = S.orders.find(x => x.id === t.dataset.sosdone); if(o){ await transactOrder(o.id, c => ({...c, sos:(c.sos || []).map((s, k) => k === +t.dataset.i ? {...s, resolvedAt:Date.now(), resolvedBy:ME.username} : s)})); logAudit('handled SOS', o.id, o.item); toast('SOS marked handled'); } }
       }catch(_){ toast('Could not save that change.'); }
     };
     app.oninput = e => { if(e.target.id === 'search'){ q = e.target.value; const p = e.target.selectionStart; render(); const s = $('#search'); s.focus(); s.setSelectionRange(p, p); } };

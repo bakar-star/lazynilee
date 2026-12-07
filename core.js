@@ -25,6 +25,10 @@ const isExpired = o => !!o && o.status === 'open' && Date.now() - waitStart(o) >
 const ostat = o => isExpired(o) ? 'expired' : o.status;
 const waitedMs = o => Math.max(0, Date.now() - (o.bumpedAt || o.createdAt || 0));
 const minsLeft = o => Math.max(0, Math.ceil((waitStart(o) + EXPIRE_MS - Date.now()) / 60000));
+/* a future-scheduled errand only reaches the board shortly before its time, so
+   "schedule for later" actually holds the order instead of exposing it now */
+const DUE_LEAD_MS = 10*60000;
+const isDue = o => { const t = o && o.when ? (new Date(o.when).getTime() || 0) : 0; return !t || t - Date.now() <= DUE_LEAD_MS; };
 
 /* ---------- "inside the hostel" gate (safety rule from the FAQ) ---------- */
 const FEMALE_HOSTELS = HOSTELS.filter(h => h !== 'Boys hostel');
@@ -32,7 +36,7 @@ const insideFemale = o => !!(o && o.inside && FEMALE_HOSTELS.includes(o.to));
 /* a runner qualifies only if they said they are female AND an admin approved them */
 const eligibleInside = u => !!(u && u.gender === 'female' && u.femaleStatus === 'approved');
 const canTake = (o, u) => !insideFemale(o) || eligibleInside(u);
-const openForRunners = () => S.orders.filter(o => o.status === 'open' && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
+const openForRunners = () => S.orders.filter(o => o.status === 'open' && isDue(o) && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
 
 /* ---------- runner accountability ---------- */
 function strikesOf(uid){
@@ -69,11 +73,57 @@ async function putOrder(o){
   i < 0 ? S.orders.unshift(o) : S.orders[i] = o;
   local.patch({orders: S.orders}); notify();
 }
+/* update an order from a FRESH read inside a transaction, so concurrent edits
+   (customer confirms price while runner marks bought, bump vs claim, ...) can't
+   silently clobber each other with a stale whole-doc overwrite. The mutator gets
+   the current doc and returns the next one; throwing inside it aborts the write.
+   (claimOrder below already worked this way; this generalizes it.) */
+async function transactOrder(id, mutator){
+  if(db){
+    const ref = db.doc('orders/' + id); let next = null;
+    await db.runTransaction(async tx => {
+      const s = await tx.get(ref);
+      if(!s.exists) throw new Error('gone');
+      next = mutator({...s.data(), id});
+      if(!next) throw new Error('gone');
+      tx.set(ref, next);
+    });
+    return next;
+  }
+  local.load();
+  const cur = S.orders.find(o => o.id === id);
+  if(!cur) throw new Error('gone');
+  const next = mutator({...cur});
+  if(!next) throw new Error('gone');
+  await putOrder(next);
+  return next;
+}
+/* same fresh-read transaction for posts (reply appends used to lose concurrent replies) */
+async function transactPost(id, mutator){
+  if(db){
+    const ref = db.doc('posts/' + id); let next = null;
+    await db.runTransaction(async tx => {
+      const s = await tx.get(ref);
+      if(!s.exists) throw new Error('gone');
+      next = mutator({...s.data(), id});
+      if(!next) throw new Error('gone');
+      tx.set(ref, next);
+    });
+    return next;
+  }
+  local.load();
+  const cur = S.posts.find(p => p.id === id);
+  if(!cur) throw new Error('gone');
+  const next = mutator({...cur});
+  if(!next) throw new Error('gone');
+  await putPost(next);
+  return next;
+}
 /* claim an open order: re-read fresh, write with a unique token, then confirm the token survived (last writer wins otherwise) */
 async function claimOrder(id, build){
   if(db){
     const ref = db.doc('orders/' + id), token = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,6); let next = null;
-    try{ await db.runTransaction(async tx => { const s = await tx.get(ref), cur = s.exists ? {...s.data(), id} : null; if(!cur || cur.status !== 'open' || isExpired(cur)) throw new Error('gone'); next = {...build(cur), claim:token}; tx.set(ref, next); }); return {ok:true, order:next}; }
+    try{ await db.runTransaction(async tx => { const s = await tx.get(ref), cur = s.exists ? {...s.data(), id} : null; if(!cur || cur.status !== 'open' || isExpired(cur) || !isDue(cur)) throw new Error('gone'); next = {...build(cur), claim:token}; tx.set(ref, next); }); return {ok:true, order:next}; }
     catch(e){ return {ok:false}; }
   }
   let cur;
@@ -126,30 +176,34 @@ async function initData(){
     return;
   }
   S.mode = 'shared'; S.ready = true;
-  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; notify(); }, () => {});
+  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; notify(); }, dataErr);
 }
 
 /* ---------- live listeners: started after sign-in, stopped on sign-out ---------- */
 let unsubs = [];
 const ordSrc = {};
-function mergeOrders(){ const m = new Map(); Object.values(ordSrc).forEach(a => a.forEach(o => m.set(o.id, o))); S.orders = [...m.values()]; notify(); }
-function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); mergeOrders(); }, e => console.warn('orders listener', key, e.code))); }
+/* a live listener failed (offline, permission-denied, ...): surface the
+   "trouble reaching live data" banner instead of silently showing stale data.
+   Any successful orders snapshot clears it again. */
+function dataErr(e){ console.warn('[LaZy Nile] live data listener error:', e && (e.code || e.message)); if(!S.timeout){ S.timeout = true; notify(); } }
+function mergeOrders(){ const m = new Map(); Object.values(ordSrc).forEach(a => a.forEach(o => m.set(o.id, o))); S.orders = [...m.values()]; if(S.timeout) S.timeout = false; notify(); }
+function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); mergeOrders(); }, dataErr)); }
 function startShared(){
   stopShared();
   if(!db || !ME) return;
-  const oc = db.collection('orders'), win = Date.now() - ORDER_WINDOW_DAYS * 864e5, quiet = () => {}, add = u => unsubs.push(u);
+  const oc = db.collection('orders'), win = Date.now() - ORDER_WINDOW_DAYS * 864e5, add = u => unsubs.push(u);
   if(ME.role === 'admin') listenOrders('all', oc);
   else { listenOrders('recent', oc.where('createdAt', '>', win)); listenOrders('mine', oc.where('uid', '==', ME.username)); listenOrders('jobs', oc.where('runner.uid', '==', ME.username)); }
-  add(db.collection('posts').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { S.posts = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, quiet));
-  add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, quiet));
-  add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, quiet));
+  add(db.collection('posts').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { S.posts = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
+  add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, dataErr));
+  add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, dataErr));
   if(ME.role === 'admin'){
-    add(db.collection('audit').orderBy('at', 'desc').limit(200).onSnapshot(s => { S.audit = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, quiet));
-    add(db.collection('contacts').onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data().phone; }); notify(); }, quiet));
-    if(WANT_USERS) add(db.collection('users').onSnapshot(s => { S.users = s.docs.map(d => ({...d.data(), username:d.id})); notify(); }, quiet));
+    add(db.collection('audit').orderBy('at', 'desc').limit(200).onSnapshot(s => { S.audit = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
+    add(db.collection('contacts').onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data().phone; }); notify(); }, dataErr));
+    if(WANT_USERS) add(db.collection('users').onSnapshot(s => { S.users = s.docs.map(d => ({...d.data(), username:d.id})); notify(); }, dataErr));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; } }
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; } }
 
 /* ---------- helpers ---------- */
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
@@ -338,4 +392,9 @@ async function ensureContact(o){
   try{ let c; if(db){ const s = await db.doc('contacts/' + o.id).get(); c = s.exists ? s.data() : null; } else c = lsGet('lazynile_contacts', {})[o.id]; S.contacts[o.id] = c ? c.phone : ''; }
   catch(e){ wantContact.delete(o.id); return; }
   notify();
+}
+
+/* ---------- PWA: register the service worker (app-shell caching / offline) ---------- */
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }

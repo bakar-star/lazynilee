@@ -48,7 +48,7 @@ header{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:
 .btn.dark{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .btn.dark:hover:not(:disabled){background:var(--ink);opacity:.88}
 .btn.lg{padding:13px 24px;font-size:1rem}
-.btn.sm{padding:7px 12px;font-size:.84rem;border-radius:8px}
+.btn.sm{padding:9px 14px;font-size:.84rem;border-radius:8px;min-height:40px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .cta-row{display:flex;gap:12px;flex-wrap:wrap}
 
@@ -202,7 +202,7 @@ footer .about{color:var(--muted);max-width:38ch;margin-top:12px}
 .chat-rec .btn{margin-left:auto}.chat-rec .btn+.btn{margin-left:0}
 @keyframes pulse{50%{opacity:.25}}
 .chat-in{display:flex;gap:8px;align-items:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
-.icon-btn{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.icon-btn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer}
 .icon-btn:hover{background:var(--bg)}
 .icon-btn svg{width:20px;height:20px}
 .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:70;display:grid;place-items:center;padding:16px;cursor:zoom-out}
@@ -284,7 +284,7 @@ footer.mini{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;p
 .rep{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:8px;display:grid;gap:3px}.rep small{color:var(--muted)}
 
 .seg{display:flex;border:1px solid var(--line);border-radius:99px;padding:2px;background:var(--surface);flex:none}
-.seg button{border:0;background:none;padding:6px 12px;border-radius:99px;font:600 .8rem var(--f-body);color:var(--muted);cursor:pointer;min-height:32px}
+.seg button{border:0;background:none;padding:8px 14px;border-radius:99px;font:600 .8rem var(--f-body);color:var(--muted);cursor:pointer;min-height:40px}
 .seg button[aria-pressed=true]{background:var(--brand);color:var(--on-brand)}
 .roles{border:0;padding:0;margin:4px 0 12px;display:grid;gap:8px}.roles legend{font-weight:600;margin-bottom:6px}
 @media (min-width:761px) and (max-width:1100px){.auth .desk{display:none!important}.who-n{display:none}.topnav a{padding:8px 10px;font-size:.92rem}.bar{gap:8px 12px}}
@@ -292,6 +292,9 @@ footer.mini{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;p
 @media (min-width:761px) and (max-width:860px){.logo small{display:none}.topnav a{padding:8px 7px;font-size:.86rem}.seg button{padding:6px 9px}}
 
 /* ================= LaZy Nile refined layer ================= */
+/* Second pass (from here to end of file): radius/easing tokens + component refinements
+   that intentionally override the base rules above — later rules win the cascade.
+   When changing a component, check BOTH sections before editing. */
 :root{--r-sm:8px;--r-md:12px;--r-lg:16px;--r-xl:24px;--ease:cubic-bezier(.22,.8,.24,1);--glow:0 10px 28px color-mix(in srgb,var(--brand) 22%,transparent)}
 body{background:radial-gradient(900px 380px at 88% -120px,color-mix(in srgb,var(--brand) 9%,transparent),transparent 70%),var(--bg);background-attachment:fixed}
 .ic{width:1.15em;height:1.15em;flex:none}

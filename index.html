@@ -3,9 +3,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>LaZy Nile</title>
+<meta name="description" content="LaZy Nile — campus errands by students. Request anything from the food court, car park, mini mart or print shop and a nearby runner brings it to your hostel.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LaZy Nile — Campus errands">
+<meta property="og:description" content="Your errands, handled by students on campus. Request anything, a nearby runner accepts it and brings it to your hostel.">
+<meta property="og:image" content="https://bakar-star.github.io/lazynilee/icons/icon-512.png">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="LaZy Nile">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css">
-<meta name="theme-color" content="#0B5D5A">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#0B5D5A">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A1319">
 </head><body>
 <header><div class="bar">
   <a class="logo" id="logoLink" href="#home" aria-label="LaZy Nile home"><span id="logoMark"></span><span>LaZy Nile<small>Campus errands</small></span></a>
@@ -114,8 +128,9 @@ function footerHTML(){ return `<footer>
   <div class="legal"><span>© ${new Date().getFullYear()} LaZy Nile. All rights reserved.</span><span>Runners keep 60% of each delivery fee. LaZy Nile keeps 40%.</span></div></footer>`; }
 
 function viewHome(){
-  const done = S.orders.filter(o => o.status === 'done').length;
-  const open = S.orders.filter(o => o.status === 'open').length;
+  /* public stats must be things a logged-out visitor can actually know: order
+     counts only load after sign-in, so they always showed 0 here */
+  const spotCount = Object.values(SPOTS).reduce((a, g) => a + g.length, 0);
   const spots = Object.entries(SPOTS).map(([g, a]) => `<div><h3 style="margin-bottom:10px">${g}</h3><div class="chips">${a.map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div></div>`).join('');
   const svc = [
     ['food','Food court pickups',"Cherry's Kitchen, Delicias, Pizza 360, shawarma and more, brought to your hostel while it's still hot."],
@@ -139,8 +154,8 @@ function viewHome(){
   <div class="band">
     <div class="stat"><b>${naira(BASE_FEE)}</b><span>Starting delivery fee</span></div>
     <div class="stat"><b>25–35 min</b><span>Typical delivery time</span></div>
-    <div class="stat"><b data-count="${done}">${done}</b><span>Errands delivered</span></div>
-    <div class="stat"><b data-count="${open}">${open}</b><span>Waiting for a runner</span></div>
+    <div class="stat"><b data-count="${spotCount}">${spotCount}</b><span>Pickup spots</span></div>
+    <div class="stat"><b data-count="${HOSTELS.length}">${HOSTELS.length}</b><span>Hostels delivered to</span></div>
   </div>
   <section id="how"><div class="sec-h"><p class="eyebrow">How it works</p><h2>From your room to your door in four steps</h2></div>
     <ol class="steps">
@@ -194,8 +209,9 @@ function renderAuth(){
   const el = $('#auth'); if(!el) return;
   renderNav();
   el.innerHTML = ME
-    ? `<div class="seg" role="group" aria-label="Switch mode"><button type="button" data-mode="requester" aria-pressed="${MODE() === 'requester'}">Request</button><button type="button" data-mode="runner" aria-pressed="${MODE() === 'runner'}">Run</button></div>${MODE() === 'requester' ? `<a class="btn primary sm desk" href="#order">${ico('plus')}Request an errand</a>` : ''}<div class="menu"><button class="who" id="menuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avHTML(ME.name, ME.avatar)}<span class="who-n">${esc(ME.name.split(' ')[0])}</span>${ico('chevron-down','chev')}</button><div class="menu-pop" id="menuPop" role="menu" hidden><div class="menu-head"><b>${esc(ME.name)}</b><small>@${esc(ME.username)}</small></div><a role="menuitem" href="#account">${ico('user')}Account</a><button role="menuitem" id="logoutBtn" type="button">${ico('log-out')}Log out</button></div></div>`
-    : `<a class="btn sm desk" href="#login">Log in</a><a class="btn primary sm" href="#signup">Sign up</a>`;
+    ? `<div class="seg" role="group" aria-label="Switch mode"><button type="button" data-mode="requester" aria-pressed="${MODE() === 'requester'}">Request</button><button type="button" data-mode="runner" aria-pressed="${MODE() === 'runner'}">Run</button></div>${MODE() === 'requester' ? `<a class="btn primary sm desk" href="#order">${ico('plus')}Request an errand</a>` : ''}<div class="menu"><button class="who" id="menuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avHTML(ME.name, ME.avatar)}<span class="who-n">${esc(ME.name.split(' ')[0])}</span>${ico('chevron-down','chev')}</button><div class="menu-pop" id="menuPop" role="menu" hidden><div class="menu-head"><b>${esc(ME.name)}</b><small>@${esc(ME.username)}</small></div><a role="menuitem" href="#account">${ico('user')}Account</a><button role="menuitem" id="installBtn" type="button" hidden>${ico('download')}Install app</button><button role="menuitem" id="logoutBtn" type="button">${ico('log-out')}Log out</button></div></div>`
+    : `<button class="btn sm" id="installBtn" type="button" hidden>${ico('download')}Install</button><a class="btn sm desk" href="#login">Log in</a><a class="btn primary sm" href="#signup">Sign up</a>`;
+  const ib = el.querySelector('#installBtn'); if(ib && window.__installPrompt) ib.hidden = false;
 }
 onAuth = () => { renderAuth(); updateTabbar(); };
 const goNext = () => { const n = S.next || 'feed'; S.next = null; location.hash = '#' + n; };
@@ -508,8 +524,8 @@ function runnerPanel(online){
   const mineDone = S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === ME.username);
   const day = Date.now() - 864e5, wk = Date.now() - 6048e5, earn = a => a.reduce((s,o) => s + o.fee - cutFor(o), 0);
   const owed = mineDone.filter(o => !S.settled[o.id]).reduce((s,o) => s + cutFor(o), 0);
-  const lb = {}; S.orders.filter(o => o.status === 'done' && o.runner && (o.doneAt||0) > wk).forEach(o => { (lb[o.runner.name] ||= {n:0,s:0,r:0}).n++; if(o.review){ lb[o.runner.name].s += o.review.stars; lb[o.runner.name].r++; } });
-  const top = Object.entries(lb).sort((a,b) => b[1].n - a[1].n).slice(0,5).map(([n,v],i) => `<div class="price-row"><span>${i+1}. ${esc(n)}</span><b>${v.n} deliveries${v.r ? ' · ' + ico('star','fill') + ' ' + (v.s/v.r).toFixed(1) : ''}</b></div>`).join('');
+  const lb = {}; S.orders.filter(o => o.status === 'done' && o.runner && (o.doneAt||0) > wk).forEach(o => { const k = o.runner.uid || o.runner.name, e = (lb[k] ||= {name:o.runner.name, n:0,s:0,r:0}); e.n++; if(o.review){ e.s += o.review.stars; e.r++; } });
+  const top = Object.entries(lb).sort((a,b) => b[1].n - a[1].n).slice(0,5).map(([k,v],i) => `<div class="price-row"><span>${i+1}. ${esc(v.name)}</span><b>${v.n} deliveries${v.r ? ' · ' + ico('star','fill') + ' ' + (v.s/v.r).toFixed(1) : ''}</b></div>`).join('');
   return `<div class="rstrip"><button class="sw ${online ? 'on' : ''}" type="button" role="switch" aria-checked="${online}" data-online="${online ? 0 : 1}"><i></i><span>${online ? 'Online' : 'Offline'}</span></button>
     ${mineDone.length ? `<div><b>${naira(earn(mineDone.filter(o => (o.doneAt||0) > day)))}</b><span>Today</span></div><div><b>${naira(earn(mineDone.filter(o => (o.doneAt||0) > wk)))}</b><span>This week</span></div><div><b>${naira(owed)}</b><span>You owe</span></div>` : '<span style="font-size:.85rem">Accept an order to start earning 60% of every fee.</span>'}</div>
     <details class="lb"><summary>Top runners this week${badgeOf(mineDone.length) ? ' · you: ' + badgeOf(mineDone.length) : ''}${ico('chevron-down','chev')}</summary>${top || '<p class="hint">No deliveries this week yet.</p>'}</details>`;
@@ -540,32 +556,31 @@ function bindBoard(){
       return askText('Name this favourite', 'For example: My usual from Cherry\'s. It will show up as a shortcut when you request an errand.', v => { if(!v) return; setFavs([...getFavs(), {id:'f' + Date.now().toString(36), label:v.slice(0, 40), item:o.item, from:o.from, from2:o.from2 || '', to:o.to, room:o.room || '', notes:o.notes || '', inside:!!o.inside}]); toast('Saved. Find it on the Request page.'); render(); }, 'My usual: ' + o.item.slice(0, 24));
     }
     if(t.dataset.bump){
-      const cur = get(t.dataset.bump); if(!cur || cur.status !== 'open') return toast('That errand is no longer open.');
       const add = +t.dataset.add || 0;
-      try{ await putOrder({...cur, fee:cur.fee + add, bumpedAt:Date.now(), bumps:(cur.bumps || 0) + 1}); toast(add ? 'Reposted. Fee is now ' + naira(cur.fee + add) + '.' : 'Reposted. Runners can see it again.'); }
+      try{ const n = await transactOrder(t.dataset.bump, c => { if(c.status !== 'open') throw new Error('gone'); return {...c, fee:c.fee + add, bumpedAt:Date.now(), bumps:(c.bumps || 0) + 1}; }); toast(add ? 'Reposted. Fee is now ' + naira(n.fee) + '.' : 'Reposted. Runners can see it again.'); }
       catch(_){ toast('Could not repost. Try again.'); }
       return;
     }
     if(t.dataset.noshow){
       const cur = get(t.dataset.noshow); if(!cur || cur.status !== 'taken' || !cur.runner) return;
       return confirmBox('Runner did not show up?', cur.runner.name + ' gets a no-show mark on their record and your errand goes back on the board.', 'Yes, repost it', async () => {
-        try{ const {runner, pin, takenAt, paid, received, claim, ...rest} = cur; await putOrder({...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(cur.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'noshow'}]}); sysMsg(cur.id, runner.name + ' did not show up. The errand is back on the board.'); toast('Reposted. The runner got a no-show mark.'); }
+        try{ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'noshow'}]}; }); sysMsg(cur.id, cur.runner.name + ' did not show up. The errand is back on the board.'); toast('Reposted. The runner got a no-show mark.'); }
         catch(_){ toast('Could not update'); }
       });
     }
     if(t.dataset.online !== undefined){ lsSet('lazynile_online_' + ME.username, t.dataset.online === '1'); if(t.classList.contains('sw')){ t.classList.toggle('on'); return setTimeout(render, 260); } return render(); }
-    const upd = async (id, fn, msg) => { const cur = get(id); if(!cur) return; try{ await putOrder(fn(cur)); if(msg) toast(msg); }catch(_){ toast('Could not update'); } };
-    if(t.dataset.bought){ const po = get(t.dataset.bought); if(REQUIRE_PRICE_CONFIRM && !(po && po.price && po.price.confirmedAt)) return toast('Send the item price in chat and wait for the customer to confirm it first.'); await upd(t.dataset.bought, c => ({...c, status:'bought', boughtAt:Date.now()}), 'Marked as bought'); return sysMsg(t.dataset.bought, 'Item bought. Runner is on the way to you.'); }
+    const upd = async (id, fn, msg) => { try{ const n = await transactOrder(id, fn); if(msg) toast(msg); return n; }catch(_){ toast('Could not update'); return null; } };
+    if(t.dataset.bought){ const po = get(t.dataset.bought); if(REQUIRE_PRICE_CONFIRM && !(po && po.price && po.price.confirmedAt)) return toast('Send the item price in chat and wait for the customer to confirm it first.'); const bn = await upd(t.dataset.bought, c => { if(c.status !== 'taken') throw new Error('gone'); if(REQUIRE_PRICE_CONFIRM && !(c.price && c.price.confirmedAt)) throw new Error('price'); return {...c, status:'bought', boughtAt:Date.now()}; }, 'Marked as bought'); return bn ? sysMsg(t.dataset.bought, 'Item bought. Runner is on the way to you.') : null; }
     if(t.dataset.paid){ const id = t.dataset.paid, el = $('#review'); showOv(el);
       el.innerHTML = `<div class="chat-back" data-ask-close></div><form class="modal" id="payForm"><h3>I've paid</h3><p class="hint">Optional: attach a photo of your transfer receipt.</p><input type="file" id="pay-f" accept="image/*"><div class="cta-row"><button class="btn primary" type="submit">Confirm payment</button><button class="btn" type="button" data-ask-close>Cancel</button></div></form>`;
       el.onclick = e => { if(e.target.closest('[data-ask-close]')){ hideOv(el); } };
-      $('#payForm').onsubmit = async e => { e.preventDefault(); const f = $('#pay-f').files[0]; let receipt = ''; try{ if(f) receipt = await compressImage(f, 45000); }catch(_){} hideOv(el); await upd(id, c => ({...c, paid:{at:Date.now(), receipt}}), 'Marked as paid'); sysMsg(id, 'Customer says they have paid.'); }; return; }
+      $('#payForm').onsubmit = async e => { e.preventDefault(); const f = $('#pay-f').files[0]; let receipt = ''; try{ if(f) receipt = await compressImage(f, 45000); }catch(_){} hideOv(el); const pn = await upd(id, c => ({...c, paid:{at:Date.now(), receipt}}), 'Marked as paid'); if(pn) sysMsg(id, 'Customer says they have paid.'); }; return; }
     if(t.dataset.received){ await upd(t.dataset.received, c => ({...c, received:Date.now()}), 'Payment confirmed'); return sysMsg(t.dataset.received, 'Runner confirmed payment received.'); }
     if(t.dataset.report){ const id = t.dataset.report; return askText('Report a problem', 'Describe what went wrong. LaZy Nile will review it and handle any refund.', v => upd(id, c => ({...c, reports:[...(c.reports||[]), {id:'r' + Date.now().toString(36), status:'open', history:[], by:ME.username, name:ME.name, text:v, at:Date.now(), against: c.uid === ME.username ? ((c.runner && c.runner.uid) || '') : c.uid}]}), 'Report sent to LaZy Nile')); }
     if(t.dataset.sos){ const id = t.dataset.sos;
       return confirmBox('Send an SOS?', 'LaZy Nile admins are alerted right away with this errand\'s details, and you can message your trusted contact next. If you are in immediate danger, call 112 or campus security first.', 'Send SOS', async () => {
         const cur = get(id); if(!cur) return;
-        try{ await putOrder({...cur, sos:[...(cur.sos || []), {by:ME.username, name:ME.name, at:Date.now()}]}); sysMsg(id, 'An SOS was sent to LaZy Nile.'); }catch(_){ return toast('Could not send. Call 112 or campus security.'); }
+        try{ await transactOrder(id, c => ({...c, sos:[...(c.sos || []), {by:ME.username, name:ME.name, at:Date.now()}]})); sysMsg(id, 'An SOS was sent to LaZy Nile.'); }catch(_){ return toast('Could not send. Call 112 or campus security.'); }
         sosFollowUp(cur);
       }); }
     if(t.dataset.ratecust){ const id = t.dataset.ratecust;
@@ -584,18 +599,19 @@ function bindBoard(){
       const runnerDrop = cur.status === 'taken' && cur.uid !== ME.username;
       return confirmBox(runnerDrop ? 'Drop this errand?' : 'Cancel this errand?', runnerDrop ? 'It goes back on the board for other runners and the customer is told. This is counted as a cancellation on your record.' : 'This cannot be undone.' + (cur.status === 'taken' ? ' Your runner will be told it was cancelled.' : ''), runnerDrop ? 'Yes, drop it' : 'Yes, cancel', async () => {
         try{
-          if(runnerDrop){ const {runner, pin, takenAt, paid, received, claim, ...rest} = cur; await putOrder({...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(cur.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'cancel'}]}); sysMsg(cur.id, runner.name + ' dropped this errand. It is back on the board for another runner.'); toast('Dropped. Back on the board.'); }
-          else { await putOrder({...cur, status:'cancelled'}); sysMsg(cur.id, 'This errand was cancelled.'); toast('Cancelled'); }
+          if(runnerDrop){ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'cancel'}]}; }); sysMsg(cur.id, cur.runner.name + ' dropped this errand. It is back on the board for another runner.'); toast('Dropped. Back on the board.'); }
+          else { await transactOrder(cur.id, c => { if(c.status === 'done' || c.status === 'cancelled' || c.status === 'bought') throw new Error('gone'); return {...c, status:'cancelled'}; }); sysMsg(cur.id, 'This errand was cancelled.'); toast('Cancelled'); }
         }catch(_){ toast('Could not update'); }
       });
     }
     if(t.dataset.done){
       const cur = get(t.dataset.done); if(!cur || cur.status !== 'bought') return;
       return askText('Handover code', 'Ask the customer for their 4-digit code and enter it.', async v => {
-        if(v !== cur.pin) return toast('Wrong code. Ask the customer to check their order card.');
-        const o = {...cur, status:'done', doneAt:Date.now()}; o.cut = S.promo ? 0 : Math.round(o.fee*CUT);
+        let o = null;
+        try{ o = await transactOrder(cur.id, c => { if(c.status !== 'bought') throw new Error('gone'); if(v !== c.pin) throw new Error('pin'); const n = {...c, status:'done', doneAt:Date.now()}; n.cut = S.promo ? 0 : Math.round(n.fee*CUT); return n; }); }
+        catch(e){ return toast(e.message === 'pin' ? 'Wrong code. Ask the customer to check their order card.' : 'Could not update'); }
         sysMsg(o.id, 'Delivered. Thanks for using LaZy Nile.');
-        try{ await putOrder(o); toast(o.cut ? `Delivered. Settle ${naira(o.cut)} with LaZy Nile.` : 'Delivered. No settlement during the promo.'); }catch(_){ toast('Could not update'); }
+        toast(o.cut ? `Delivered. Settle ${naira(o.cut)} with LaZy Nile.` : 'Delivered. No settlement during the promo.');
       });
     }
   };
@@ -603,11 +619,13 @@ function bindBoard(){
     const f = e.target.closest('[data-acc-form]'); if(!f) return; e.preventDefault();
     const d = Object.fromEntries(new FormData(f)); const id = f.dataset.accForm;
     const cur = get(id);
-    if(!cur || cur.status !== 'open' || isExpired(cur)){ acceptingId = null; toast('Sorry, that order is no longer available.'); return render(); }
+    if(!cur || cur.status !== 'open' || isExpired(cur) || !isDue(cur)){ acceptingId = null; toast('Sorry, that order is no longer available.'); return render(); }
     if(cur.uid === ME.username){ toast("You can't accept your own request."); return; }
     const sb = f.querySelector('button[type=submit]'); sb.disabled = true; sb.innerHTML = ico('loader-circle','spin') + 'Accepting…';
     setPay({bank:d.bank, account:d.account, accName:d.accName, matric:d.matric});
-    const runner = {av:ME.avatar || '', name:d.name, phone:d.phone, eta:d.eta, matric:d.matric, uid:ME.username, bank:d.bank, account:d.account, accName:d.accName || '', verified:false};
+    /* matric stays only in the user doc (admin verification) — it was previously copied
+       into every order doc that all signed-in users download */
+    const runner = {av:ME.avatar || '', name:d.name, phone:d.phone, eta:d.eta, uid:ME.username, bank:d.bank, account:d.account, accName:d.accName || '', verified:false};
     const reset = () => { sb.disabled = false; sb.textContent = 'Accept and get message'; };
     try{
       const fresh = await getUser(ME.username);
@@ -692,11 +710,11 @@ document.addEventListener('click', async e => {
     if(cur.price && cur.price.confirmedAt) return toast('The price is already confirmed.');
     return askText('Item price', 'Enter the price of the item only, in naira. The customer has to confirm it.', async v => {
       const n = Math.round(parseFloat(String(v).replace(/[^\d.]/g, ''))); if(!(n > 0 && n <= 500000)) return toast('Enter a valid amount.');
-      const mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), latest = S.orders.find(x => x.id === oid) || cur;
-      try{ await putOrder({...latest, price:{amount:n, msgId:mid, at:Date.now(), by:ME.username}}); await sendMsg({id:mid, type:'price', amount:n, text:'Item price: ' + naira(n)}); }catch(_){ toast('Could not send the price. Try again.'); }
+      const mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+      try{ await transactOrder(oid, c => { if(c.price && c.price.confirmedAt) throw new Error('confirmed'); return {...c, price:{amount:n, msgId:mid, at:Date.now(), by:ME.username}}; }); await sendMsg({id:mid, type:'price', amount:n, text:'Item price: ' + naira(n)}); }catch(_){ toast('Could not send the price. Try again.'); }
     }); }
   if(ok){ const cur = S.orders.find(x => x.id === ok.dataset.priceok); if(!cur || !cur.price || cur.uid !== ME.username) return;
-    try{ await putOrder({...cur, price:{...cur.price, confirmedAt:Date.now()}}); sysMsg(cur.id, 'Customer confirmed the item price: ' + naira(cur.price.amount) + '.'); }catch(_){ toast('Could not confirm. Try again.'); } }
+    try{ const n = await transactOrder(cur.id, c => { if(!c.price || c.uid !== ME.username || c.price.msgId !== cur.price.msgId) throw new Error('gone'); return {...c, price:{...c.price, confirmedAt:Date.now()}}; }); sysMsg(n.id, 'Customer confirmed the item price: ' + naira(n.price.amount) + '.'); }catch(_){ toast('Could not confirm. Try again.'); } }
 });
 async function sendMsg(p){
   if(!CHAT.oid) return;
@@ -816,7 +834,7 @@ $('#review').addEventListener('submit', async e => {
   e.preventDefault();
   if(!RV.stars){ $('#rvErr').hidden = false; return; }
   const cur = S.orders.find(x => x.id === RV.oid); if(!cur) return closeReview();
-  try{ await putOrder({...cur, review:{stars:RV.stars, text:$('#rv-text').value.trim(), at:Date.now(), by:ME.username}}); closeReview(); toast('Thanks for your review'); }
+  try{ await transactOrder(cur.id, c => ({...c, review:{stars:RV.stars, text:$('#rv-text').value.trim(), at:Date.now(), by:ME.username}})); closeReview(); toast('Thanks for your review'); }
   catch(_){ toast('Could not save your review. Try again.'); }
 });
 document.addEventListener('click', e => {
@@ -849,7 +867,7 @@ function heroPreview(){
   const mine = o.uid === ME.username, st = o.status, t = ts => ts ? clock(ts) : '';
   const steps = [
     ['on','Request posted','',t(o.createdAt)],
-    st === 'open' ? (isExpired(o) ? ['now','Expired: no runner took it','Repost it from My orders',''] : ['now','Waiting for a runner','Runners are being notified','']) : ['on','Accepted by ' + esc(o.runner.name),'ETA ' + esc(o.runner.eta), t(o.takenAt)],
+    st === 'open' ? (isExpired(o) ? ['now','Expired: no runner took it','Repost it from My orders',''] : !isDue(o) ? ['','Scheduled for ' + new Date(o.when).toLocaleString('en-NG',{weekday:'short',hour:'numeric',minute:'2-digit'}),'Runners can take it closer to the time',''] : ['now','Waiting for a runner','Runners are being notified','']) : ['on','Accepted by ' + esc(o.runner.name),'ETA ' + esc(o.runner.eta), t(o.takenAt)],
     st === 'open' ? ['','Picking up and delivering','',''] : st === 'taken' ? ['now','Picking up your item','','Now'] : st === 'bought' ? ['now','Item bought, on the way to you','','Now'] : ['on','Picked up','',''],
     st === 'done' ? ['on','Delivered', o.review ? 'Reviewed ' + starsStr(o.review.stars) : (mine ? 'Leave a review' : ''), t(o.doneAt)] : ['','Delivered','','']
   ];
@@ -943,7 +961,8 @@ function bindFeed(){
     }
     if(f.dataset.reply){
       const i = f.querySelector('input'), text = i.value.trim(), p = S.posts.find(x => x.id === f.dataset.reply); if(!text || !p) return;
-      try{ await putPost({...p, replies:[...(p.replies || []), {uid:ME.username, name:ME.name, text, at:Date.now()}]}); render(); }
+      const reply = {uid:ME.username, name:ME.name, text, at:Date.now()};
+      try{ await transactPost(p.id, c => ({...c, replies:[...(c.replies || []), reply]})); render(); }
       catch(_){ toast('Could not send. Try again.'); }
     }
   };
@@ -1041,13 +1060,15 @@ function pingNew(){
   S.orders.forEach(o => {
     const k = o.id + ':' + o.status; if(SEEN[k] !== undefined) return; SEEN[k] = 1;
     if(!SEEN.__init) return;
-    if(o.status === 'open' && !isExpired(o) && canTake(o, ME) && o.uid !== ME.username && lsGet('lazynile_online_' + ME.username, true)) new Notification('New errand', {body: o.item + ' → ' + o.to});
+    if(o.status === 'open' && isDue(o) && !isExpired(o) && canTake(o, ME) && o.uid !== ME.username && lsGet('lazynile_online_' + ME.username, true)) new Notification('New errand', {body: o.item + ' → ' + o.to});
     if(o.status === 'taken' && o.uid === ME.username) new Notification('Order accepted', {body: (o.runner ? o.runner.name : 'A runner') + ' is on the way.'});
   });
   SEEN.__init = 1;
 }
 subs.add(() => { pingNew(); });
-$('#app').addEventListener('click', () => { if('Notification' in window && Notification.permission === 'default' && ME) Notification.requestPermission(); }, {once:true});
+/* ask once per browser, and only once actually logged in — the old {once:true}
+   version consumed the single chance on any pre-login click and never asked again */
+$('#app').addEventListener('click', () => { if('Notification' in window && Notification.permission === 'default' && ME && !lsGet('lazynile_notif_asked', false)){ lsSet('lazynile_notif_asked', true); Notification.requestPermission(); } });
 subs.add(() => {
   const r = route();
   if(r === 'order' || r === 'account' || r === 'login' || r === 'signup'){ updateCount(); return; }
@@ -1076,6 +1097,11 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if(e.key !== 'Escape') return; const p = $('#menuPop'); if(p && !p.hidden){ p.hidden = true; const b = $('#menuBtn'); b.setAttribute('aria-expanded', 'false'); b.focus(); } });
 window.addEventListener('resize', movePill); if(document.fonts) document.fonts.ready.then(movePill);
+/* PWA install: capture the browser prompt and surface it via #installBtn
+   (header menu / logged-out header). renderAuth un-hides it when a prompt is held. */
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__installPrompt = e; const b = $('#installBtn'); if(b) b.hidden = false; });
+window.addEventListener('appinstalled', () => { window.__installPrompt = null; const b = $('#installBtn'); if(b) b.hidden = true; });
+document.addEventListener('click', async e => { const b = e.target.closest('#installBtn'); if(!b || !window.__installPrompt) return; b.hidden = true; window.__installPrompt.prompt(); try{ await window.__installPrompt.userChoice; }catch(_){} window.__installPrompt = null; });
 initData().then(async () => { await restoreSession(); S.authReady = true; renderAuth(); render(); });
 </script>
 </body></html>
