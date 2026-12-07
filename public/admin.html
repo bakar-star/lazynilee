@@ -166,13 +166,18 @@ function dashCards(){
   const owed = done.filter(o => !S.settled[o.id]).reduce((s, o) => s + cutFor(o), 0);
   const openReports = all.reduce((n, o) => n + (o.reports || []).filter(r => caseStatus(r) === 'open').length, 0);
   const pendVer = (S.users || []).filter(u => u.vstatus === 'pending').length;
+  const openSup = supportList().filter(t => t.status === 'open').length;
   const card = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
-  return `<div class="stats">${card(today, 'Tasks today')}${card(openNow, 'Open now')}${card(couriers7, 'Active couriers \u00b7 7d')}${card(naira(owed), 'Unsettled fees')}${card(openReports, 'Open reports')}${card(pendVer, 'Pending verifications')}</div>`;
+  return `<div class="stats">${card(today, 'Tasks today')}${card(openNow, 'Open now')}${card(couriers7, 'Active couriers \u00b7 7d')}${card(naira(owed), 'Unsettled fees')}${card(openReports, 'Open reports')}${card(pendVer, 'Pending verifications')}${card(openSup, 'Open support')}</div>`;
+}
+function supportPanel(){
+  const rows = supportList().map(t => `<div class="panel sup-item"><div><b>${esc(t.name)} <small class="muted">@${esc(t.uid)} \u00b7 ${ago(t.at)}</small></b> <span class="badge ${t.status === 'open' ? 'b-open' : t.status === 'replied' ? 'b-taken' : 'b-done'}">${esc(t.status)}</span><p>${esc(t.text)}</p>${t.reply ? `<div class="sup-reply"><b>Reply:</b> ${esc(t.reply)}</div>` : ''}</div><div class="actions" style="flex-wrap:wrap;gap:8px;align-items:flex-start">${t.status !== 'closed' ? `<button class="btn sm" data-supclose="${t.id}">Close</button>` : `<button class="btn sm" data-supreopen="${t.id}">Reopen</button>`}</div>${t.status !== 'closed' ? `<form data-sup-form="${t.id}" class="sup-reply-form"><input name="reply" required maxlength="2000" placeholder="Write a reply\u2026" aria-label="Reply to ${esc(t.name)}"><button class="btn sm primary" type="submit">Reply</button></form>` : ''}</div>`).join('');
+  return `<section class="admin-sec"><h2>Support messages</h2>${rows || '<div class="empty"><p>No support messages yet.</p></div>'}</section>`;
 }
 function extras(){
   const all = sorted(), hrs = Array(24).fill(0); all.forEach(o => hrs[new Date(o.createdAt).getHours()]++);
   const mx = Math.max(1, ...hrs), busy = hrs.map((n, h) => n ? `<div class="bar-row"><span>${h}:00</span><div class="bar-t"><i style="width:${Math.max(4, n / mx * 100)}%"></i></div><b>${n}</b></div>` : '').join('');
-  return dashCards() + analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
+  return dashCards() + supportPanel() + analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
   <section class="admin-sec"><h2>Users</h2><form id="userForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="u-name" style="flex:1;min-width:180px" placeholder="Username" autocapitalize="none"><button class="btn" type="submit" data-act="suspend">Suspend</button><button class="btn" type="submit" data-act="restore">Restore</button></form></section>
   <section class="admin-sec"><h2>Busiest hours</h2><div class="panel">${busy || '<p class="hint">No orders yet.</p>'}</div></section>`;
 }
@@ -219,6 +224,8 @@ function render(){
         if(t.id === 'csvBtn') csv();
         if(t.id === 'annClear') await setAnnounce('');
         if(t.dataset.settle){ await setSettled(t.dataset.settle, t.dataset.on === '1'); logAudit(t.dataset.on === '1' ? 'marked settlement received' : 'undid settlement', t.dataset.settle); }
+        if(t.dataset.supclose){ await setSupportStatus(t.dataset.supclose, 'closed'); logAudit('closed support message', t.dataset.supclose); toast('Support message closed'); }
+        if(t.dataset.supreopen){ await setSupportStatus(t.dataset.supreopen, 'open'); logAudit('reopened support message', t.dataset.supreopen); toast('Support message reopened'); }
         const ua = (un, patch, msg) => patchUser(un, patch).then(() => toast(msg));
         if(t.dataset.vok) { logAudit('verified courier', t.dataset.vok); await ua(t.dataset.vok, {vstatus:'verified'}, 'Courier verified'); }
         if(t.dataset.vno) { logAudit('rejected courier verification', t.dataset.vno); await ua(t.dataset.vno, {vstatus:'rejected'}, 'Verification rejected'); }
@@ -240,6 +247,7 @@ function render(){
       e.preventDefault();
       try{
         if(e.target.id === 'annForm'){ await setAnnounce($('#ann').value.trim()); toast('Banner updated'); }
+        if(e.target.dataset && e.target.dataset.supForm){ const v = e.target.reply.value.trim(); if(v){ await setSupportStatus(e.target.dataset.supForm, 'replied', v.slice(0, 2000)); logAudit('replied to support message', e.target.dataset.supForm); toast('Reply sent'); } }
         if(e.target.id === 'codeForm'){
           const code = $('#pc-code').value.trim().toUpperCase(), pct = +$('#pc-pct').value, maxUses = +$('#pc-max').value || 0, exp = $('#pc-exp').value;
           if(!/^[A-Z0-9-]{2,20}$/.test(code)) return toast('Code must be 2-20 letters, numbers or dashes.');

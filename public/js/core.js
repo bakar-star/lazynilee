@@ -46,7 +46,6 @@ function strikesOf(uid){
   return {cancels, noshows, strikes: cancels + noshows, done};
 }
 const durFmt = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m < 60 ? m + ' min' : (m / 60).toFixed(1).replace(/\.0$/, '') + ' hr'; };
-const SUPPORT_PHONE = '2340000000000'; /* TODO: put the NileDash support number here, e.g. 2348012345678 */
 const intl = p => { p = String(p||'').replace(/\D/g,''); return p.startsWith('0') ? '234' + p.slice(1) : p; };
 const waLink = (p, t) => 'https://wa.me/' + intl(p) + (t ? '?text=' + encodeURIComponent(t) : '');
 /* manual theme (dark/light) on top of the CSS-variable palettes */
@@ -69,7 +68,7 @@ function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.pa
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
 
 /* ---------- data layer: shared db when available, else this browser only ---------- */
-const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let db = null, auth = null, WANT_USERS = false;
@@ -216,17 +215,20 @@ function startShared(){
   add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, dataErr));
   add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, dataErr));
   const loadContacts = q => q.onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data(); }); notify(); }, dataErr);
+  const loadSupport = q => q.onSnapshot(s => { S.support = s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => b.at - a.at); notify(); }, dataErr);
   if(ME.role === 'admin'){
     add(db.collection('audit').orderBy('at', 'desc').limit(200).onSnapshot(s => { S.audit = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
     add(loadContacts(db.collection('contacts')));
+    add(loadSupport(db.collection('support').orderBy('at', 'desc').limit(100)));
     if(WANT_USERS) add(db.collection('users').onSnapshot(s => { S.users = s.docs.map(d => ({...d.data(), username:d.id})); notify(); }, dataErr));
   } else {
     /* participants-only contact records: my tasks as customer + tasks I run as courier */
     add(loadContacts(db.collection('contacts').where('uid', '==', ME.username)));
     add(loadContacts(db.collection('contacts').where('courierUid', '==', ME.username)));
+    add(loadSupport(db.collection('support').where('uid', '==', ME.username)));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; } }
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; } }
 
 /* ---------- helpers ---------- */
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
@@ -416,6 +418,21 @@ function goPath(path, replace){
    participants-only contacts/{orderId} record — never in the order document,
    which every signed-in user can read. S.contacts[oid] = {uid, name, phone,
    courierUid?, courierName?, courierPhone?, bank?, account?, accName?, pin?}. */
+/* ---------- support tickets (in-app help -> admin dashboard) ---------- */
+function supportList(){ if(!ME) return []; const a = db ? (S.support || []) : lsGet('lazynile_support', []); return a.filter(t => ME.role === 'admin' || t.uid === ME.username).sort((x, y) => y.at - x.at); }
+async function submitSupport(text){
+  const doc = {id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), uid:ME.username, name:ME.name, text:String(text).slice(0, 2000), at:Date.now(), status:'open'};
+  if(db){ await db.collection('support').doc(doc.id).set(doc); }
+  else { const a = lsGet('lazynile_support', []); a.unshift(doc); lsSet('lazynile_support', a); S.support = a; notify(); }
+  return doc;
+}
+async function setSupportStatus(id, status, reply){
+  const patch = {status};
+  if(reply !== undefined) patch.reply = reply;
+  if(status === 'replied'){ patch.repliedAt = Date.now(); patch.replyBy = ME.username; }
+  if(db){ await db.doc('support/' + id).set(patch, {merge:true}); }
+  else { const a = lsGet('lazynile_support', []); const t = a.find(x => x.id === id); if(t){ Object.assign(t, patch); lsSet('lazynile_support', a); S.support = a; notify(); } }
+}
 async function putContact(oid, c, merge){
   const cur = (S.contacts[oid] && typeof S.contacts[oid] === 'object') ? S.contacts[oid] : {};
   const next = merge ? {...cur, ...c} : c;

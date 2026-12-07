@@ -375,6 +375,25 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // ---- support/{id} -----------------------------------------------------
+    // In-app support tickets (Help page form -> admin dashboard). Users
+    // create and read only their own; admins read all and reply/close.
+    // Replies are admin-only writes (a user can never fake one).
+    match /support/{id} {
+      allow get: if isAdmin() || resource.data.uid == uname();
+      allow list: if isAdmin() || resource.data.get('uid', '') == uname();
+      allow create: if signedIn()
+        && request.resource.data.uid == uname()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.at is int
+        && request.resource.data.status == 'open'
+        && !('reply' in request.resource.data);
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
+    }
+
     // Everything else: denied by default.
   }
 }
