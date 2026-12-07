@@ -40,8 +40,7 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/core.js"></script>
-<script>
-$('#logoMark').innerHTML = LOGO;
+<script>$('#logoMark').innerHTML = LOGO;
 function hideOv(el){
   const tok = el._tok = (el._tok || 0) + 1;
   if(!el.firstElementChild || matchMedia('(prefers-reduced-motion:reduce)').matches){ el.hidden = true; el.innerHTML = ''; return; }
@@ -122,17 +121,13 @@ function openProfile(uid){
 const payKey = () => 'lazynile_pay_' + (ME ? ME.username : 'x');
 const getPay = () => lsGet(payKey(), {});
 const setPay = v => lsSet(payKey(), {...getPay(), ...v});
-
 const ICON = {food:ico('utensils'), box:ico('package'), print:ico('printer'), bag:ico('shopping-bag'), shirt:ico('shirt'), route:ico('route')};
 function footerHTML(){ return `<footer>
   <div><a class="logo" href="#home"><span>NileDash</span></a><p class="about">Student-powered task and delivery service for campus. Have your tasks handled.</p></div>
   <div><h3>Customers</h3><ul><li><a href="#order">Request a task</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">FAQ</a></li><li><a href="#help">Help, terms and privacy</a></li><li><a href="#login">Log in</a></li><li><a href="#signup">Sign up</a></li></ul></div>
   <div><h3>Couriers</h3><ul><li><a href="#board">Courier board</a></li><li><a href="#pricing">Earnings split</a></li></ul></div>
   <div class="legal"><span>© ${new Date().getFullYear()} NileDash. All rights reserved.</span><span>Couriers keep 60% of each delivery fee. NileDash keeps 40%.</span></div></footer>`; }
-
 function viewHome(){
-  /* public stats must be things a logged-out visitor can actually know: order
-     counts only load after sign-in, so they always showed 0 here */
   const spotCount = Object.values(SPOTS).reduce((a, g) => a + g.length, 0);
   const spots = Object.entries(SPOTS).map(([g, a]) => `<div><h3 style="margin-bottom:10px">${g}</h3><div class="chips">${a.map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div></div>`).join('');
   const svc = [
@@ -190,8 +185,6 @@ function viewHome(){
     </div></section>
   <section><div class="cta-band"><h2>Skip the walk. Stay in your room.</h2><p>Post your first task now, or pick up orders on your way to class and earn on the side.</p><div class="cta-row"><a class="btn lg" href="#order">Request a task</a></div></div></section>`;
 }
-
-/* ---------- auth views ---------- */
 let PREFILL = null;
 const PROTECTED = ['feed','order','orders','board','jobs','account','chats','dashboard','earnings','inbox'];
 const ROLE_OF = {order:'requester', orders:'requester', board:'runner', jobs:'runner', earnings:'runner'};
@@ -220,7 +213,6 @@ let SHARE_TASK = null;
 try{ const tq = new URLSearchParams(location.search).get('task'); if(tq){ SHARE_TASK = String(tq).slice(0, 64); history.replaceState({}, '', location.pathname); } }catch(_){}
 const goNext = () => { const n = S.next || 'feed'; S.next = null; location.hash = '#' + n; };
 function logout(){ PREFILL = null; closeChat(); closeReview(); signOut(); if(route() === 'home' && !location.hash) render(); else location.hash = '#home'; }
-
 function viewLogin(){
   return '<div class="authhead">' + pageHead('Welcome back', 'Log in to NileDash', 'Log in to request tasks or pick up orders as a courier.') + '</div>' + `<div class="panel authpanel" style="max-width:520px"><form id="loginForm" novalidate>
     <p class="note" id="authErr" role="alert" hidden></p>
@@ -333,7 +325,7 @@ async function deleteMyAccount(){
     try{
       for(const o of S.orders.filter(x => x.uid === ME.username && x.status === 'open')){ try{ await transactOrder(o.id, c => c.status === 'open' ? {...c, status:'cancelled', cancelledAt:Date.now()} : c); }catch(_){} }
       if(auth && auth.currentUser){ try{ await auth.currentUser.delete(); }catch(_){} }
-      if(db){ await db.doc('users/' + ME.username).delete(); }
+      if(db){ await db.doc('users/' + ME.username).delete(); try{ await db.doc('private/' + ME.username).delete(); }catch(_){} try{ await db.doc('stats/' + ME.username).delete(); }catch(_){} }
       else { const all = lsGet('lazynile_users', {}); delete all[ME.username]; lsSet('lazynile_users', all); }
       signOut(); location.hash = '#home'; toast('Your account has been deleted');
     }catch(_){ toast('Could not delete your account. Contact support.'); }
@@ -358,7 +350,7 @@ function bindAccount(){
       const er = $('#verErr'), m = $('#v-matric').value.trim().toUpperCase(); er.hidden = true;
       if(m.length < 4){ er.textContent = 'Enter your matric number.'; er.hidden = false; return; }
       try{ const f = $('#v-photo').files[0]; let idPhoto = ''; if(f){ try{ idPhoto = await compressImage(f, 120000); }catch(_){} }
-        await patchUser(ME.username, {matric:m, idPhoto, vstatus:'pending'}); toast('Submitted. An admin will review it.'); return reload();
+        await setPrivate({matric:m, idPhoto}); await patchUser(ME.username, {vstatus:'pending'}); toast('Submitted. An admin will review it.'); return reload();
       }catch(_){ er.textContent = 'Could not submit. Try again.'; er.hidden = false; }
       return;
     }
@@ -383,8 +375,6 @@ function bindHome(){
     if(e.target.closest('#tryExample')){ PREFILL = {item:'Jollof rice, chicken and plantain', from:"Cherry's Kitchen"}; location.hash = '#order'; }
   };
 }
-
-/* ---------- request a task ---------- */
 function viewOrder(){
   const favs = getFavs();
   const favHTML = favs.length ? `<fieldset><legend>Your usuals</legend><div class="chips">${favs.map(f => `<span class="chip fav"><button type="button" data-usefav="${esc(f.id)}">${esc(f.label)}</button><button type="button" class="x" data-favdel="${esc(f.id)}" aria-label="Remove ${esc(f.label)}">×</button></span>`).join('')}</div><p class="hint">Tap one to fill in the form, then post.</p></fieldset>` : '';
@@ -467,8 +457,6 @@ function bindOrder(){
     catch(err){ toast('Could not post. Check your connection and try again.'); btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove(); }
   });
 }
-
-/* ---------- courier board ---------- */
 let acceptingId = null, editPay = false;
 function orderCard(o){
   ensureContact(o);
@@ -491,11 +479,11 @@ function orderCard(o){
     if((o.groupMembers || []).includes(ME.username)) body += `<div class="meta"><span>You are in this group. <button class="btn sm" type="button" data-leave="${esc(o.id)}">Leave group</button></span></div>`;
     if(o.promoCode) body += `<div class="meta"><span>${ico('gift')}Promo <b>${esc(o.promoCode)}</b> applied: −${naira(o.promoDiscount || 0)} off the fee</span></div>`;
   }
-  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(S.orders.filter(x => x.status==='done' && x.runner && x.runner.uid===o.runner.uid).length))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${topRatedChip(o.runner.uid)}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
+  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(doneCountOf(o.runner.uid)))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${topRatedChip(o.runner.uid)}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
   const live = o.status === 'taken' || o.status === 'bought';
   if(o.price) body += `<div class="meta"><span>Item price: <b class="num">${naira(o.price.amount)}</b>${o.price.confirmedAt ? ' · confirmed · total with fee <b class="num">' + naira(o.price.amount + o.fee - (o.promoDiscount || 0)) + '</b>' : ' · waiting for the customer to confirm in chat'}</span></div>`;
   if(mine && o.runner && contactOf(o).account && (live || o.status === 'done')) body += `<div class="meta pay"><span>Pay your courier: <b>${esc(contactOf(o).bank || '')} <span class="num">${esc(contactOf(o).account)}</span></b>${contactOf(o).accName ? ' · ' + esc(contactOf(o).accName) : ''}</span><button class="btn sm" data-copy-acct="${esc(contactOf(o).account)}">${ico('copy')}Copy account</button></div>`;
-  if(myRun && o.status === 'bought') body += `<div class="meta"><span>When you arrive, ask the customer for their 4-digit code to finish.</span></div>`;
+  if(myRun && o.status === 'bought') body += `<div class="meta"><span>When you arrive, ask the customer for their 6-digit code to finish.</span></div>`;
   if(live && mine && myPin(o)) body += `<div class="pin-box">${ico('key-round')}<div><span>Handover code</span><b class="num">${esc(myPin(o))}</b></div><small>Give it to the courier only when you get your order.</small></div>`;
   if(live || o.status === 'done'){
     const pd = `<span class="st ${o.paid ? 'ok' : ''}">${ico(o.paid ? 'circle-check' : 'circle')}${o.paid ? 'Customer paid' : 'Not paid yet'}</span>`, rc = `<span class="st ${o.received ? 'ok' : ''}">${ico(o.received ? 'circle-check' : 'circle')}${o.received ? 'Courier received' : 'Payment not confirmed'}</span>`;
@@ -597,7 +585,7 @@ function runnerPanel(online){
   const mineDone = S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === ME.username);
   const day = Date.now() - 864e5, wk = Date.now() - 6048e5, earn = a => a.reduce((s,o) => s + o.fee - cutFor(o), 0);
   const owed = mineDone.filter(o => !S.settled[o.id]).reduce((s,o) => s + cutFor(o), 0);
-  const lb = {}; S.orders.filter(o => o.status === 'done' && o.runner && (o.doneAt||0) > wk).forEach(o => { const k = o.runner.uid || o.runner.name, e = (lb[k] ||= {name:o.runner.name, n:0,s:0,r:0}); e.n++; if(o.review){ e.s += o.review.stars; e.r++; } });
+  const lb = {}; Object.entries(db ? S.stats : lsGet('lazynile_stats', {})).forEach(([k, st]) => { if(st.done) lb[k] = {name:st.name || k, n:st.done, s:st.ratingSum || 0, r:st.ratingCount || 0}; });
   const top = Object.entries(lb).sort((a,b) => b[1].n - a[1].n).slice(0,5).map(([k,v],i) => `<div class="price-row"><span>${i+1}. ${esc(v.name)}</span><b>${v.n} deliveries${v.r ? ' · ' + ico('star','fill') + ' ' + (v.s/v.r).toFixed(1) : ''}</b></div>`).join('');
   return `<div class="rstrip"><button class="sw ${online ? 'on' : ''}" type="button" role="switch" aria-checked="${online}" data-online="${online ? 0 : 1}"><i></i><span>${online ? 'Online' : 'Offline'}</span></button>
     ${mineDone.length ? `<div><b>${naira(earn(mineDone.filter(o => (o.doneAt||0) > day)))}</b><span>Today</span></div><div><b>${naira(earn(mineDone.filter(o => (o.doneAt||0) > wk)))}</b><span>This week</span></div><div><b>${naira(owed)}</b><span>You owe</span></div>` : '<span style="font-size:.85rem">Accept an order to start earning 60% of every fee.</span>'}</div>
@@ -692,11 +680,11 @@ function bindBoard(){
     }
     if(t.dataset.done){
       const cur = get(t.dataset.done); if(!cur || cur.status !== 'bought') return;
-      return askText('Handover code', 'Ask the customer for their 4-digit code and enter it.', async v => {
+      return askText('Handover code', 'Ask the customer for their 6-digit code and enter it.', async v => {
         let o = null;
         try{ o = await transactOrder(cur.id, c => { if(c.status !== 'bought') throw new Error('gone'); if(String(v).trim() !== (contactOf(c).pin || c.pin || '')) throw new Error('pin'); const n = {...c, status:'done', doneAt:Date.now()}; n.cut = S.promo ? 0 : Math.round(n.fee*CUT); return n; }); }
         catch(e){ return toast(e.message === 'pin' ? 'Wrong code. Ask the customer to check their order card.' : 'Could not update'); }
-        sysMsg(o.id, 'Delivered. Thanks for using NileDash.');
+        try{ await bumpDoneStat(); }catch(_){} sysMsg(o.id, 'Delivered. Thanks for using NileDash.');
         toast(o.cut ? `Delivered. Settle ${naira(o.cut)} with NileDash.` : 'Delivered. No settlement during the promo.');
       });
     }
@@ -709,10 +697,7 @@ function bindBoard(){
     if(cur.uid === ME.username){ toast("You can't accept your own request."); return; }
     const sb = f.querySelector('button[type=submit]'); sb.disabled = true; sb.innerHTML = ico('loader-circle','spin') + 'Accepting…';
     setPay({bank:d.bank, account:d.account, accName:d.accName, matric:d.matric});
-    /* also save to the account so it follows the courier across devices */
     try{ await patchUser(ME.username, {bank:d.bank, account:d.account, accName:d.accName || ''}); ME.bank = d.bank; ME.account = d.account; ME.accName = d.accName || ''; }catch(_){}
-    /* matric stays only in the user doc (admin verification) — it was previously copied
-       into every order doc that all signed-in users download */
     const runner = {av:ME.avatar || '', name:d.name, eta:d.eta, uid:ME.username, verified:false};
     const runnerFull = {...runner, phone:d.phone, bank:d.bank, account:d.account, accName:d.accName || ''};
     const reset = () => { sb.disabled = false; sb.textContent = 'Accept and get message'; };
@@ -723,12 +708,11 @@ function bindBoard(){
       if(!canTake(cur, fresh)){ acceptingId = null; toast('Only approved female couriers can take inside-hostel tasks in female hostels.'); return render(); }
       if(REQUIRE_VERIFIED && fresh.vstatus !== 'verified'){ toast('Get verified on your Account page before accepting tasks.'); return reset(); }
       runner.verified = fresh.vstatus === 'verified';
-      if(!fresh.matric && d.matric){ await patchUser(ME.username, {matric:d.matric.trim().toUpperCase(), vstatus:fresh.vstatus || 'pending'}); refreshMe(); }
-      const pin = String(1000 + Math.floor(Math.random()*9000));
+      if(!privateOf(ME.username).matric && !fresh.matric && d.matric){ await setPrivate({matric:d.matric.trim().toUpperCase()}); if(!fresh.vstatus) await patchUser(ME.username, {vstatus:'pending'}); refreshMe(); }
+      const pin = String(100000 + Math.floor(Math.random()*900000));
       const r = await claimOrder(id, c => ({...c, status:'taken', takenAt:Date.now(), firstTakenAt:c.firstTakenAt || Date.now(), runner}));
       if(!r.ok){ acceptingId = null; editPay = false; toast('Another courier got this one first.'); return render(); }
       const o = r.order;
-      /* phone/bank/PIN live in the participants-only contacts record, never the order doc */
       const cdata = {courierUid:ME.username, courierName:d.name, courierPhone:d.phone, bank:d.bank || '', account:d.account || '', accName:d.accName || '', pin};
       for(let tries = 0; tries < 3; tries++){ try{ await putContact(o.id, cdata, true); break; }catch(_){ if(tries === 2) toast('Accepted, but your details could not be saved. Check your connection.'); } }
       editPay = false; sysMsg(o.id, 'Courier accepted. ' + d.name + ' is on the way to ' + o.from + '.'); acceptingId = null; FILT.jobs = 'active'; location.hash = '#jobs';
@@ -737,8 +721,6 @@ function bindBoard(){
     }catch(_){ toast('Could not accept. Try again.'); sb.disabled = false; sb.textContent = 'Accept and get message'; }
   };
 }
-
-/* ---------- chat ---------- */
 const CHAT = {oid:null, unsub:null, rec:null, stream:null, chunks:[], timer:null, t0:0, cancelled:false, shown:new Set()};
 const I_MIC = ico('mic');
 const fmtSec = s => Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
@@ -902,24 +884,22 @@ $('#chat').addEventListener('submit', async e => {
   i.value = ''; if(!(await sendMsg({type:'text', text}))) i.value = text;
 });
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ const lb = $('.lightbox'); lb ? lb.remove() : closeChat(true); } });
-
-/* ---------- ratings, reviews, hero preview, chats list ---------- */
 const custChip = uid => { const r = custRatingOf(uid); return r.n ? `<span>${ico('star','fill')}<b>${r.avg.toFixed(1)}</b> as customer (${r.n})</span>` : ''; };
 const starsStr = n => '<span class="stars-s">' + [0,1,2,3,4].map(i => ico('star', i < n ? 'fill' : '')).join('') + '</span>';
 function ratingOf(uid){
+  const st = statsOf(uid); if(st && st.ratingCount) return {n:st.ratingCount, avg:st.ratingSum / st.ratingCount};
   const r = S.orders.filter(o => o.runner && o.runner.uid === uid && o.review);
   return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.review.stars, 0) / r.length} : {n:0, avg:0};
 }
 const topRatedChip = uid => { const r = ratingOf(uid); return (r.n >= 3 && r.avg >= 4.5) ? `<span class="cbadge gold">${ico('star','fill')}Top rated</span>` : ''; };
 function courierChips(o){
   if(!o || !o.runner) return '';
-  const dn = S.orders.filter(x => x.status === 'done' && x.runner && x.runner.uid === o.runner.uid).length;
+  const dn = doneCountOf(o.runner.uid);
   const b = badgeOf(dn);
   return `${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${b ? `<span class="cbadge">${b}</span>` : ''}${topRatedChip(o.runner.uid)}`;
 }
 const ratingChip = uid => { const r = ratingOf(uid); return r.n ? `<span>${ico('star','fill')}<b>${r.avg.toFixed(1)}</b> (${r.n})</span>` : '<span>New courier</span>'; };
 function ratingRow(){ const r = ratingOf(ME.username); return r.n ? `<div class="price-row"><span>Courier rating</span><b>${ico('star','fill')} ${r.avg.toFixed(1)} (${r.n} review${r.n > 1 ? 's' : ''})</b></div>` : ''; }
-
 let RV = null;
 function openReview(oid){
   const o = S.orders.find(x => x.id === oid);
@@ -950,7 +930,7 @@ $('#review').addEventListener('submit', async e => {
   e.preventDefault();
   if(!RV.stars){ $('#rvErr').hidden = false; return; }
   const cur = S.orders.find(x => x.id === RV.oid); if(!cur) return closeReview();
-  try{ await transactOrder(cur.id, c => ({...c, review:{stars:RV.stars, text:$('#rv-text').value.trim(), at:Date.now(), by:ME.username}})); closeReview(); toast('Thanks for your review'); }
+  try{ await transactOrder(cur.id, c => ({...c, review:{stars:RV.stars, text:$('#rv-text').value.trim(), at:Date.now(), by:ME.username}})); try{ await bumpRatingStat(cur.runner && cur.runner.uid, cur.runner && cur.runner.name, RV.stars, cur.id); }catch(_){} closeReview(); toast('Thanks for your review'); }
   catch(_){ toast('Could not save your review. Try again.'); }
 });
 document.addEventListener('click', e => {
@@ -958,7 +938,6 @@ document.addEventListener('click', e => {
   const r = e.target.closest('[data-review]'); if(r) openReview(r.dataset.review);
 });
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && RV) closeReview(); });
-
 function myActive(){
   if(!ME) return null;
   const mineO = sorted().filter(o => o.uid === ME.username || (o.runner && o.runner.uid === ME.username));
@@ -1007,8 +986,6 @@ function viewChats(){
     : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No conversations yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Courier board</a></div></div>`;
   return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + body;
 }
-
-/* ---------- dashboard (for logged-in users) ---------- */
 function viewDash(){ return MODE() === 'runner' ? viewDashRunner() : viewDashReq(); }
 function viewDashRunner(){
   const online = lsGet('lazynile_online_' + ME.username, true), open = openForRunners().length;
@@ -1036,8 +1013,6 @@ function viewDashReq(){
   <p class="hint" style="margin-top:18px">Want to earn on the side? <button class="btn sm" data-mode="runner" type="button">Switch to Courier mode</button></p>`;
 }
 function bindDash(){ $('#app').onclick = e => { if(e.target.closest('#tryExample')){ location.hash = '#order'; } }; }
-
-/* ---------- home feed: posts and questions ---------- */
 const OPENR = new Set(); let POSTKIND = 'post';
 const PH = {post:'Share something with campus…', question:'Ask something, e.g. Is the print shop open today?'};
 function postCard(p){
@@ -1083,8 +1058,6 @@ function bindFeed(){
     }
   };
 }
-
-/* ---------- courier earnings and settlement ---------- */
 function settleMsg(){
   const ow = owedOrders(ME.username), amt = ow.reduce((a, o) => a + cutFor(o), 0);
   return `Hi NileDash, this is ${ME.name} (@${ME.username}). I am settling ${naira(amt)} for ${ow.length} deliver${ow.length === 1 ? 'y' : 'ies'}:\n` + ow.map(o => '- ' + new Date(o.doneAt || o.createdAt).toLocaleDateString('en-NG', {day:'numeric', month:'short'}) + ' ' + o.from + ' to ' + o.to + ': ' + naira(cutFor(o))).join('\n') + '\nI will send proof of payment here.';
@@ -1109,8 +1082,6 @@ function viewEarnings(){
     <section class="admin-sec"><h2>Deliveries</h2><div class="tbl"><table style="min-width:460px"><thead><tr><th>Date</th><th>Route</th><th class="n">You earned</th><th>Settlement</th></tr></thead><tbody>${rows}</tbody></table></div></section>` : `<div class="empty"><span class="empty-ic">${ico('banknote')}</span><h3>No earnings yet</h3><p>Deliver a task and it shows up here.</p><div class="cta-row"><a class="btn primary" href="#board">Browse tasks</a></div></div>`}`;
 }
 function bindEarn(){ $('#app').onclick = e => { if(e.target.closest('[data-copy-settle]')) copy(settleMsg(), 'Settlement summary copied'); if(e.target.closest('[data-sup-settle]')){ sessionStorage.setItem('lazynile_sup_prefill', settleMsg()); location.hash = '#help'; } }; }
-
-/* ---------- history, receipt, help ---------- */
 function histAct(t){
     const o = S.orders.find(x => x.id === (t.dataset.reorder || t.dataset.receipt)); if(!o) return;
     if(t.dataset.reorder){ PREFILL = {item:o.item, from:o.from, from2:o.from2, to:o.to, room:o.room, notes:o.notes, inside:o.inside}; location.hash = '#order'; return; }
@@ -1135,8 +1106,6 @@ function viewHelp(){
   <div class="panel"><h3>Terms of use</h3><ul class="plain"><li>NileDash connects students who need tasks with students who deliver them.</li><li>Delivery fees are agreed before the courier leaves. Couriers keep 60% and settle 40% with NileDash within ${SETTLE_DAYS} days of delivery.</li><li>An open request expires after ${EXPIRE_MS/60000} minutes if no courier accepts. The requester can repost it, optionally with ${naira(BUMP_FEE)} added.</li><li>Accepting a task is a commitment. Dropping it after accepting, or not showing up, is recorded as a cancellation or no-show and shown on the courier's profile. Repeat cases can lead to suspension.</li><li>A courier cannot drop an order after the item is bought. Use Report a problem instead.</li><li>Only female couriers who have been approved by NileDash can go inside female hostels. Everyone else delivers to the gate.</li><li>Couriers may be asked to verify their matric number or student ID. Providing false details can lead to suspension.</li><li>Do not request illegal or prohibited items. Accounts that abuse the service can be suspended.</li><li>NileDash handles refunds for missing orders after a report is reviewed.</li></ul></div>
   <div class="panel"><h3>Privacy</h3><ul class="plain"><li><b>What we keep:</b> your name, phone number, username, gender, order history and ratings. Couriers also give a matric number, an optional student ID photo and payout account details.</li><li><b>Phone numbers:</b> used so a courier and customer can reach each other. Your number is shown only to the other person on your order, and to NileDash admins. The Call and WhatsApp buttons open your phone's own apps. WhatsApp receives the number when you tap it.</li><li><b>Chat messages, photos and voice notes:</b> only you, the other person on the order and NileDash can see them. NileDash looks at an order's chat only when a report is made on it. Photos are shrunk and voice notes are recorded only while you hold the record button. Both are stored with the order so disputes can be settled.</li><li><b>Payment receipts:</b> a receipt photo you attach is stored with the order and shown to your courier.</li><li><b>Matric number, ID photo and gender:</b> seen by NileDash admins to verify couriers and to enforce the female hostel rule. They are not shown to other users, apart from a Verified badge.</li><li><b>Courier record:</b> ratings, cancellations and no-shows are visible to customers whose task you accept.</li><li><b>Payout account details:</b> shared only with the customer you are delivering to.</li><li><b>Saved favourites:</b> stored on your own device.</li><li>We do not sell your data. Ask support to delete your account or your chat history at any time.</li></ul></div></div></div>`;
 }
-
-/* ---------- notification inbox (derived from live order data; see deriveNotifs in core.js) ---------- */
 function viewInbox(){
   const list = deriveNotifs(ME, S.orders, S.settled), read = notifReadMap();
   return pageHead('Notifications', 'Your updates', 'Everything that happened on your tasks, in one place.') +
@@ -1156,8 +1125,6 @@ function bindInbox(){
     else location.hash = MODE() === 'runner' ? '#jobs' : '#orders';
   };
 }
-
-/* ---------- mobile tab bar ---------- */
 const TI = {orders:ico('clipboard-list'), jobs:ico('briefcase'), help:ico('circle-help'), home:ico('house'), board:ico('list-checks'), order:ico('plus'), chats:ico('message-circle'), account:ico('user')};
 const bumpCls = (k, v) => { const c = BUMP[k] !== undefined && BUMP[k] !== v; BUMP[k] = v; return c ? 'bump' : ''; };
 function updateTabbar(){
@@ -1168,13 +1135,9 @@ function updateTabbar(){
   const el = $('#tabbar'), mk = fx => items.map(([k,hh,l]) => { const on = cur === k, uc = unreadCount(); return `<a href="${hh}" ${on ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti${fx && on && TABP !== cur ? ' pop' : ''}">${TI[k] || TI.board}${k === 'board' && n ? `<em class="${fx ? bumpCls('tb', n) : ''}">${n}</em>` : ''}${k === 'chats' && uc ? `<em class="${fx ? bumpCls('tc', uc) : ''}">${uc}</em>` : ''}</span>${l}</a>`; }).join('');
   const sig = mk(false); if(el._sig === sig) return; el._sig = sig; el.style.setProperty('--n', items.length); el.innerHTML = mk(true); TABP = cur;
 }
-
-/* ---------- router ---------- */
 const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
 function route(){ const s = pathSegs()[0]; return views[s] ? s : 'home'; }
 const SECTIONS = ['how','services','pricing','faq'];
-/* clean paths: legacy #links and the GitHub-Pages 404 redirect (?p=...) become
-   real paths (/board, /orders, /chat/<orderId>) in place, without a reload */
 let pendingChat = null;
 (function(){
   try{
@@ -1222,7 +1185,6 @@ window.addEventListener('hashchange', () => {
     else if(!document.getElementById(h)) render();
     const el = document.getElementById(h); el && el.scrollIntoView(); return;
   }
-  /* page links still arrive as #name: swap the # for a clean path in place */
   if(h && views[h]) history.replaceState({}, '', BASE + '/' + h);
   pendingChat = null;
   if(CHAT.oid) closeChat(true, true);
@@ -1240,8 +1202,6 @@ function pingNew(){
   SEEN.__init = 1;
 }
 subs.add(() => { pingNew(); });
-/* ask once per browser, and only once actually logged in — the old {once:true}
-   version consumed the single chance on any pre-login click and never asked again */
 $('#app').addEventListener('click', () => { if('Notification' in window && Notification.permission === 'default' && ME && !lsGet('lazynile_notif_asked', false)){ lsSet('lazynile_notif_asked', true); Notification.requestPermission(); } });
 subs.add(() => {
   const r = route();
@@ -1258,7 +1218,6 @@ function nudgeUrgent(){
     if('Notification' in window && Notification.permission === 'granted') new Notification('Urgent task still waiting', {body: o.item + ' → ' + o.to});
   });
 }
-/* re-check expiry, nudges and overdue settlements every 30 seconds */
 setInterval(() => { notify(); nudgeUrgent(); }, 30000);
 render();
 renderAuth();
@@ -1271,8 +1230,6 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if(e.key !== 'Escape') return; const p = $('#menuPop'); if(p && !p.hidden){ p.hidden = true; const b = $('#menuBtn'); b.setAttribute('aria-expanded', 'false'); b.focus(); } });
 window.addEventListener('resize', movePill); if(document.fonts) document.fonts.ready.then(movePill);
-/* PWA install: capture the browser prompt and surface it via #installBtn
-   (header menu / logged-out header). renderAuth un-hides it when a prompt is held. */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__installPrompt = e; const b = $('#installBtn'); if(b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { window.__installPrompt = null; const b = $('#installBtn'); if(b) b.hidden = true; });
 document.addEventListener('click', async e => { const b = e.target.closest('#installBtn'); if(!b || !window.__installPrompt) return; b.hidden = true; window.__installPrompt.prompt(); try{ await window.__installPrompt.userChoice; }catch(_){} window.__installPrompt = null; });

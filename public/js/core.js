@@ -1,15 +1,13 @@
-/* NileDash shared code: used by index.html and admin.html */
 const BASE_FEE = 1000, CUT = 0.4;
-/* ---- tunable rules (change here) ---- */
-const EXPIRE_MS = 30*60000;        /* open orders expire after 30 min with no courier */
-const BUMP_FEE = 300;              /* "repost with +N" */
-const BUMP_AFTER_MS = 10*60000;    /* customer can bump a still-open order after this */
-const URGENT_NUDGE_MS = 8*60000;   /* urgent orders still open after this get pushed to couriers */
-const SETTLE_DAYS = 2;             /* couriers should settle NileDash's 40% within this many days */
-const STRIKE_WARN = 3;             /* cancellations + no-shows before the admin sees a red flag */
-const ORDER_WINDOW_DAYS = 90;      /* Firestore: every signed-in user live-loads orders created in this window (fewer reads) plus all of their own */
-const REQUIRE_PRICE_CONFIRM = true;  /* true = courier must send an item price and the customer must confirm it before "Item bought" */
-const REQUIRE_VERIFIED = true;     /* couriers must be admin-verified (Student ID checked) before accepting a task */
+const EXPIRE_MS = 30*60000;        
+const BUMP_FEE = 300;              
+const BUMP_AFTER_MS = 10*60000;    
+const URGENT_NUDGE_MS = 8*60000;   
+const SETTLE_DAYS = 2;             
+const STRIKE_WARN = 3;             
+const ORDER_WINDOW_DAYS = 90;      
+const REQUIRE_PRICE_CONFIRM = true;  
+const REQUIRE_VERIFIED = true;     
 const HOSTELS = ['Lake Victoria','Lake Tana','White Nile','Nile Delta','Shebelle','Mississippi','Black Volta','Limpopo','Congo','Niger','Zambezi','Ubangi','Lake Chad','Boys hostel'];
 const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],
@@ -18,27 +16,18 @@ const SPOTS = {
 const STATUS = {open:'Waiting for a courier',expired:'Expired, no courier',taken:'Courier accepted',bought:'Item bought, on the way',done:'Delivered',cancelled:'Cancelled'};
 const BI = {open:'clock',expired:'timer',taken:'user-check',bought:'shopping-bag',done:'circle-check',cancelled:'circle-x'};
 const bdg = s => `<span class="badge b-${s}">${ico(BI[s])}${STATUS[s]}</span>`;
-
-/* ---------- expiry (derived from timestamps; a backend job can later write status:'expired') ---------- */
 const waitStart = o => Math.max(o.bumpedAt || o.createdAt || 0, o.when ? (new Date(o.when).getTime() || 0) : 0);
 const isExpired = o => !!o && o.status === 'open' && Date.now() - waitStart(o) > EXPIRE_MS;
 const ostat = o => isExpired(o) ? 'expired' : o.status;
 const waitedMs = o => Math.max(0, Date.now() - (o.bumpedAt || o.createdAt || 0));
 const minsLeft = o => Math.max(0, Math.ceil((waitStart(o) + EXPIRE_MS - Date.now()) / 60000));
-/* a future-scheduled task only reaches the board shortly before its time, so
-   "schedule for later" actually holds the order instead of exposing it now */
 const DUE_LEAD_MS = 10*60000;
 const isDue = o => { const t = o && o.when ? (new Date(o.when).getTime() || 0) : 0; return !t || t - Date.now() <= DUE_LEAD_MS; };
-
-/* ---------- "inside the hostel" gate (safety rule from the FAQ) ---------- */
 const FEMALE_HOSTELS = HOSTELS.filter(h => h !== 'Boys hostel');
 const insideFemale = o => !!(o && o.inside && FEMALE_HOSTELS.includes(o.to));
-/* a courier qualifies only if they said they are female AND an admin approved them */
 const eligibleInside = u => !!(u && u.gender === 'female' && u.femaleStatus === 'approved');
 const canTake = (o, u) => !insideFemale(o) || eligibleInside(u);
 const openForRunners = () => S.orders.filter(o => o.status === 'open' && isDue(o) && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
-
-/* ---------- courier accountability ---------- */
 function strikesOf(uid){
   let cancels = 0, noshows = 0;
   S.orders.forEach(o => (o.dropLog || []).forEach(d => { if(d.uid === uid){ d.type === 'noshow' ? noshows++ : cancels++; } }));
@@ -48,7 +37,6 @@ function strikesOf(uid){
 const durFmt = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m < 60 ? m + ' min' : (m / 60).toFixed(1).replace(/\.0$/, '') + ' hr'; };
 const intl = p => { p = String(p||'').replace(/\D/g,''); return p.startsWith('0') ? '234' + p.slice(1) : p; };
 const waLink = (p, t) => 'https://wa.me/' + intl(p) + (t ? '?text=' + encodeURIComponent(t) : '');
-/* manual theme (dark/light) on top of the CSS-variable palettes */
 function getTheme(){ try{ const t = localStorage.getItem('lazynile_theme'); if(t === 'dark' || t === 'light') return t; }catch(_){} return (typeof window !== 'undefined' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
 function applyTheme(t, save){
   document.documentElement.dataset.theme = t;
@@ -57,7 +45,6 @@ function applyTheme(t, save){
 }
 function toggleTheme(){ const t = getTheme() === 'dark' ? 'light' : 'dark'; applyTheme(t); return t; }
 try{ applyTheme(getTheme(), false); }catch(_){}
-/* shareable deep link to a task on the board + WhatsApp share text */
 function taskLink(o){ return location.origin + BASE + '/board?task=' + o.id; }
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 function taskCode(){ const r = () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return 'ND-' + r() + r() + r() + '-' + r() + r() + r(); }
@@ -69,13 +56,10 @@ const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
-
-/* ---------- data layer: shared db when available, else this browser only ---------- */
-const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let db = null, auth = null, WANT_USERS = false;
-
 const local = {
   load(){ const d = lsGet('lazynile', {}); S.orders = d.orders || []; S.settled = d.settled || {}; S.posts = d.posts || []; S.promo = !!d.promo; S.promoCodes = d.promoCodes || {}; S.announce = d.announce || ''; S.audit = d.audit || []; },
   patch(p){ lsSet('lazynile', {...lsGet('lazynile', {}), ...p}); }
@@ -87,11 +71,6 @@ async function putOrder(o){
   i < 0 ? S.orders.unshift(o) : S.orders[i] = o;
   local.patch({orders: S.orders}); notify();
 }
-/* update an order from a FRESH read inside a transaction, so concurrent edits
-   (customer confirms price while courier marks bought, bump vs claim, ...) can't
-   silently clobber each other with a stale whole-doc overwrite. The mutator gets
-   the current doc and returns the next one; throwing inside it aborts the write.
-   (claimOrder below already worked this way; this generalizes it.) */
 async function transactOrder(id, mutator){
   if(db){
     const ref = db.doc('orders/' + id); let next = null;
@@ -112,7 +91,6 @@ async function transactOrder(id, mutator){
   await putOrder(next);
   return next;
 }
-/* same fresh-read transaction for posts (reply appends used to lose concurrent replies) */
 async function transactPost(id, mutator){
   if(db){
     const ref = db.doc('posts/' + id); let next = null;
@@ -133,7 +111,6 @@ async function transactPost(id, mutator){
   await putPost(next);
   return next;
 }
-/* claim an open order: re-read fresh, write with a unique token, then confirm the token survived (last writer wins otherwise) */
 async function claimOrder(id, build){
   if(db){
     const ref = db.doc('orders/' + id), token = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,6); let next = null;
@@ -174,10 +151,8 @@ async function setAnnounce(t){
   if(db){ await db.doc('settings/main').set({promo: S.promo, announce: t}, {merge:true}); return; }
   S.announce = t; local.patch({announce: t}); notify();
 }
-/* promo codes live on the same settings doc ({CODE:{pct,maxUses,active,expiresAt}}):
-   merge-sets above preserve them. S.promoCodes is filled by the settings listener. */
 async function setPromoCodes(codes){
-  if(db){ await db.doc('settings/main').set({promoCodes: codes}, {merge:true}); S.promoCodes = codes; notify(); return; }
+  if(db){ await db.doc('settings/promo').set({promoCodes: codes}, {merge:true}); S.promoCodes = codes; notify(); return; }
   S.promoCodes = codes; local.patch({promoCodes: codes}); notify();
 }
 async function initData(){
@@ -196,15 +171,10 @@ async function initData(){
     return;
   }
   S.mode = 'shared'; S.ready = true;
-  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; S.promoCodes = d.promoCodes || {}; notify(); }, dataErr);
+  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; S.promoCodesMain = d.promoCodes || {}; S.promoCodes = {...S.promoCodesMain, ...(S.promoCodesPrivate || {})}; notify(); }, dataErr);
 }
-
-/* ---------- live listeners: started after sign-in, stopped on sign-out ---------- */
 let unsubs = [];
 const ordSrc = {};
-/* a live listener failed (offline, permission-denied, ...): surface the
-   "trouble reaching live data" banner instead of silently showing stale data.
-   Any successful orders snapshot clears it again. */
 function dataErr(e){ console.warn('[NileDash] live data listener error:', e && (e.code || e.message)); if(!S.timeout){ S.timeout = true; notify(); } }
 function mergeOrders(){ const m = new Map(); Object.values(ordSrc).forEach(a => a.forEach(o => m.set(o.id, o))); S.orders = [...m.values()]; if(S.timeout) S.timeout = false; notify(); }
 function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); mergeOrders(); }, dataErr)); }
@@ -213,27 +183,28 @@ function startShared(){
   if(!db || !ME) return;
   const oc = db.collection('orders'), win = Date.now() - ORDER_WINDOW_DAYS * 864e5, add = u => unsubs.push(u);
   if(ME.role === 'admin') listenOrders('all', oc);
-  else { listenOrders('recent', oc.where('createdAt', '>', win)); listenOrders('mine', oc.where('uid', '==', ME.username)); listenOrders('jobs', oc.where('runner.uid', '==', ME.username)); }
+  else { listenOrders('recent', oc.where('status', '==', 'open')); listenOrders('mine', oc.where('uid', '==', ME.username)); listenOrders('jobs', oc.where('runner.uid', '==', ME.username)); }
   add(db.collection('posts').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { S.posts = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
   add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, dataErr));
   add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, dataErr));
+  add(db.doc('settings/promo').onSnapshot(s => { S.promoCodesPrivate = ((s.data() || {}).promoCodes) || {}; S.promoCodes = {...(S.promoCodesMain || {}), ...S.promoCodesPrivate}; notify(); }, dataErr));
+  add(db.collection('stats').onSnapshot(s => { S.stats = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
   const loadContacts = q => q.onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data(); }); notify(); }, dataErr);
   const loadSupport = q => q.onSnapshot(s => { S.support = s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => b.at - a.at); notify(); }, dataErr);
   if(ME.role === 'admin'){
     add(db.collection('audit').orderBy('at', 'desc').limit(200).onSnapshot(s => { S.audit = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
     add(loadContacts(db.collection('contacts')));
     add(loadSupport(db.collection('support').orderBy('at', 'desc').limit(100)));
+    add(db.collection('private').onSnapshot(s => { S.private = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
     if(WANT_USERS) add(db.collection('users').onSnapshot(s => { S.users = s.docs.map(d => ({...d.data(), username:d.id})); notify(); }, dataErr));
   } else {
-    /* participants-only contact records: my tasks as customer + tasks I run as courier */
     add(loadContacts(db.collection('contacts').where('uid', '==', ME.username)));
     add(loadContacts(db.collection('contacts').where('courierUid', '==', ME.username)));
     add(loadSupport(db.collection('support').where('uid', '==', ME.username)));
+    add(db.doc('private/' + ME.username).onSnapshot(s => { S.private = {[ME.username]: s.exists ? s.data() : {}}; if(ME && s.exists && s.data().matric) ME.matric = s.data().matric; notify(); }, dataErr));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; } }
-
-/* ---------- helpers ---------- */
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; } }
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
 async function copy(text, label){
   try{ await navigator.clipboard.writeText(text); toast(label || 'Copied'); return true; }
@@ -249,8 +220,6 @@ const cutFor = o => o.cut ?? Math.round(o.fee * CUT);
 const initials = n => (n || '?').split(/\s+/).filter(Boolean).slice(0,2).map(w => w[0].toUpperCase()).join('');
 function pageHead(eyebrow, title, lead){ return `<div class="pagehead"><p class="eyebrow">${eyebrow}</p><h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>`; }
 const LOGO = `<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="var(--brand)"/><path d="M7 25.8c2.2-1.8 4.3-1.8 6.5 0s4.3 1.8 6.5 0 4-1.6 6-.8" stroke="var(--accent)" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M10.5 21v-13L23.5 21V8" stroke="var(--on-brand)" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-/* ---------- accounts (shared by both pages) ---------- */
 const SESSION_KEY = 'lazynile_session';
 let ME = null, onAuth = () => {};
 async function sha(text){
@@ -280,7 +249,6 @@ function watchUsers(){
 }
 const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', referredBy:u.referredBy || ''});
 function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); startShared(); onAuth(); }
-/* pull the latest flags (admin approvals, suspension) into the open session */
 async function refreshMe(){
   if(!ME) return;
   try{
@@ -314,12 +282,12 @@ async function createAccount(d, role){
   if(d.password !== d.confirm) throw new Error('The two passwords do not match.');
   if(!auth && await getUser(un)) throw new Error('That username is taken. Try another.');
   const prof = {name:d.name.trim(), phone:d.phone.trim(), gender: d.gender || '', avatar: d.avatar || '', createdAt: Date.now()};
-  const refBy = String(lsGet('lazynile_ref', '') || '').toLowerCase(); /* ?ref=<username> invite link captured on landing */
+  const refBy = String(lsGet('lazynile_ref', '') || '').toLowerCase(); 
   if(/^[a-z0-9_.-]{3,24}$/.test(refBy) && refBy !== un) prof.referredBy = refBy;
   if(auth){
     try{ await auth.createUserWithEmailAndPassword(un + EMAIL_DOMAIN, d.password); }
     catch(e){ throw new Error(e.code === 'auth/email-already-in-use' ? 'That username is taken. Try another.' : e.code === 'auth/network-request-failed' ? 'No connection. Check your internet and try again.' : 'Could not create the account. Try again.'); }
-    try{ await putUser(un, {...prof, role: role === 'admin' ? 'member' : role}); }  /* admins are promoted through the admins collection, never by writing role */
+    try{ await putUser(un, {...prof, role: role === 'admin' ? 'member' : role}); }  
     catch(e){ try{ await auth.currentUser.delete(); }catch(_){} throw new Error('Could not save your profile. Try again.'); }
   } else {
     const salt = newSalt();
@@ -335,8 +303,6 @@ async function restoreSession(){
   }
   try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u && !u.suspended) setMe(u); } }catch(e){}
 }
-
-/* ---------- chat storage (one conversation per order) ---------- */
 const chatSubs = new Set();
 const chatKey = oid => 'lazynile_chat_' + oid;
 function chatWatch(oid, cb){
@@ -359,11 +325,9 @@ async function chatSend(m){
     if(!m.sys){ const o = S.orders.find(x => x.id === m.oid); if(o && o.runner) db.doc('lastmsg/' + m.oid).set({oid:m.oid, at:m.at, uid:m.uid, members:[o.uid, o.runner.uid]}).catch(() => {}); }
     return; }
   const list = lsGet(chatKey(m.oid), []); list.push(m);
-  localStorage.setItem(chatKey(m.oid), JSON.stringify(list)); /* throws if storage is full */
+  localStorage.setItem(chatKey(m.oid), JSON.stringify(list)); 
   chatSubs.forEach(f => f());
 }
-
-/* ---------- unread chat, offline queue, badges ---------- */
 const readKey = () => 'lazynile_read_' + (ME ? ME.username : 'x');
 const markRead = oid => lsSet(readKey(), {...lsGet(readKey(), {}), [oid]: Date.now()});
 function unread(oid){
@@ -378,22 +342,15 @@ window.addEventListener('online', () => { toast('Back online'); flushQueue(); })
 window.addEventListener('offline', () => toast("You're offline. Messages will send when you reconnect."));
 function badgeOf(n){ return n >= 50 ? ico('trophy') + '50+ deliveries' : n >= 25 ? ico('medal') + '25 deliveries' : n >= 5 ? ico('bike') + '5 deliveries' : ''; }
 async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'NileDash', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
-
-/* ---------- privacy: customer phone is only visible to the courier while the item is bought and on the way ---------- */
 const phoneVisible = (o, u) => !!(u && o && (o.uid === u.username || (o.runner && o.runner.uid === u.username && o.status === 'bought')));
-/* ---------- customers are rated by couriers too ---------- */
 function custRatingOf(uid){ const r = S.orders.filter(o => o.uid === uid && o.custReview); return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.custReview.stars, 0) / r.length} : {n:0, avg:0}; }
-/* ---------- report cases ---------- */
 const CASE = {open:'Open', investigating:'Investigating', refunded:'Refunded', closed:'Closed'};
 const CASE_BADGE = {open:'b-open', investigating:'b-taken', refunded:'b-bought', closed:'b-done'};
 const caseStatus = r => r.status || (r.reviewed ? 'closed' : 'open');
-/* ---------- admin audit log ---------- */
 async function logAudit(action, target, detail){
   const e = {id:'a' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), at:Date.now(), by:ME ? ME.username : '?', action, target:target || '', detail:detail || ''};
   try{ if(db) await db.doc('audit/' + e.id).set(e); else { local.load(); S.audit.unshift(e); local.patch({audit:S.audit.slice(0,500)}); notify(); } }catch(_){}
 }
-
-/* ---------- profile pictures: cropped square and shrunk to ~112px so they are cheap to store and show ---------- */
 function avatarFrom(file){
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -404,24 +361,14 @@ function avatarFrom(file){
   });
 }
 const avHTML = (name, src, cls = '') => `<span class="av ${cls}">${src && String(src).startsWith('data:image/') ? `<img src="${esc(src)}" alt="">` : (name ? esc(initials(name)) : ico('user'))}</span>`;
-
-/* ---------- Firebase Auth: usernames are mapped to a private email-style login ---------- */
 const EMAIL_DOMAIN = '@lazynile.app';
 const unFromEmail = e => String(e || '').split('@')[0];
-/* clean-path URLs: /board, /orders, /chat/<orderId> ... (base prefix on
-   subpath hosts like GitHub Pages, where the app lives under /lazynilee) */
 const BASE = (() => { try{ const p = location.pathname; return (p === '/lazynilee' || p.startsWith('/lazynilee/')) ? '/lazynilee' : ''; }catch(_){ return ''; } })();
 function pathSegs(){ const p = location.pathname.slice(BASE.length).replace(/^\/+/, '').replace(/\/+$/, ''); return p ? p.split('/').filter(Boolean) : []; }
 function goPath(path, replace){
   const url = BASE + (path.charAt(0) === '/' ? path : '/' + path);
   if((location.pathname + location.search) !== url){ if(replace) history.replaceState({}, '', url); else history.pushState({}, '', url); }
 }
-/* ---------- customer phone lives in contacts/{orderId}; Firestore rules only release it to the courier while the item is bought ---------- */
-/* Sensitive per-task fields (phones, bank, handover PIN) live in the
-   participants-only contacts/{orderId} record — never in the order document,
-   which every signed-in user can read. S.contacts[oid] = {uid, name, phone,
-   courierUid?, courierName?, courierPhone?, bank?, account?, accName?, pin?}. */
-/* ---------- support tickets (in-app help -> admin dashboard) ---------- */
 function supportList(){ if(!ME) return []; const a = db ? (S.support || []) : lsGet('lazynile_support', []); return a.filter(t => ME.role === 'admin' || t.uid === ME.username).sort((x, y) => y.at - x.at); }
 async function submitSupport(text){
   const doc = {id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), uid:ME.username, name:ME.name, text:String(text).slice(0, 2000), at:Date.now(), status:'open'};
@@ -435,6 +382,24 @@ async function setSupportStatus(id, status, reply){
   if(status === 'replied'){ patch.repliedAt = Date.now(); patch.replyBy = ME.username; }
   if(db){ await db.doc('support/' + id).set(patch, {merge:true}); }
   else { const a = lsGet('lazynile_support', []); const t = a.find(x => x.id === id); if(t){ Object.assign(t, patch); lsSet('lazynile_support', a); S.support = a; notify(); } }
+}
+function statsOf(uid){ return (db ? S.stats : lsGet('lazynile_stats', {}))[uid] || null; }
+function doneCountOf(uid){ const st = statsOf(uid); if(st) return st.done || 0; return S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === uid).length; }
+async function bumpDoneStat(){
+  if(db){ await db.doc('stats/' + ME.username).set({name:ME.name, done: firebase.firestore.FieldValue.increment(1)}, {merge:true}); return; }
+  const m = lsGet('lazynile_stats', {}), c = m[ME.username] || {name:ME.name, done:0, ratingSum:0, ratingCount:0};
+  c.done++; c.name = ME.name; m[ME.username] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
+}
+async function bumpRatingStat(uid, name, stars, oid){
+  if(!uid) return;
+  if(db){ await db.doc('stats/' + uid).set({name:name || uid, ratingSum: firebase.firestore.FieldValue.increment(stars), ratingCount: firebase.firestore.FieldValue.increment(1), lastRatedOrder:oid}, {merge:true}); return; }
+  const m = lsGet('lazynile_stats', {}), c = m[uid] || {name:name || uid, done:0, ratingSum:0, ratingCount:0};
+  c.ratingSum += stars; c.ratingCount++; c.lastRatedOrder = oid; m[uid] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
+}
+function privateOf(uid){ return (db ? (S.private || {}) : lsGet('lazynile_private', {}))[uid] || {}; }
+async function setPrivate(patch){
+  if(db){ await db.doc('private/' + ME.username).set(patch, {merge:true}); return; }
+  const m = lsGet('lazynile_private', {}); m[ME.username] = {...(m[ME.username] || {}), ...patch}; lsSet('lazynile_private', m); S.private = m; if(patch.matric) ME.matric = patch.matric; notify();
 }
 async function putContact(oid, c, merge){
   const cur = (S.contacts[oid] && typeof S.contacts[oid] === 'object') ? S.contacts[oid] : {};
@@ -456,7 +421,6 @@ const phoneOf = o => {
   const c = contactOf(o);
   return c.phone || (!db ? (o.phone || '') : '');
 };
-/* the customer's view of the assigned courier's phone / the handover PIN */
 function myCourierPhone(o){
   if(!o || !ME) return '';
   const c = contactOf(o);
@@ -479,13 +443,9 @@ async function ensureContact(o){
   catch(e){ wantContact.delete(o.id); return; }
   notify();
 }
-
-/* ---------- PWA: register the service worker (app-shell caching / offline) ---------- */
 if('serviceWorker' in navigator){
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
-
-/* ---------- board search/filter/sort (pure, unit-tested) ---------- */
 function boardQuery(list, o){
   o = o || {};
   let out = [...list];
@@ -498,8 +458,6 @@ function boardQuery(list, o){
   else if(o.sort === 'newest') out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   return out;
 }
-
-/* ---------- popular items (menu-lite: derived from real orders) ---------- */
 function popularItems(orders, limit){
   const m = new Map();
   (orders || []).forEach(o => {
@@ -510,26 +468,17 @@ function popularItems(orders, limit){
   });
   return [...m.values()].sort((a, b) => b.count - a.count).slice(0, limit || 6);
 }
-
-/* ---------- location sharing links (no Maps API key needed) ---------- */
 const mapsLink = (lat, lng) => 'https://www.google.com/maps/search/?api=1&query=' + (+lat).toFixed(6) + ',' + (+lng).toFixed(6);
 function osmEmbed(lat, lng){
   lat = +lat; lng = +lng;
   const d = 0.01;
   return 'https://www.openstreetmap.org/export/embed.html?bbox=' + (lng-d) + '%2C' + (lat-d) + '%2C' + (lng+d) + '%2C' + (lat+d) + '&layer=mapnik&marker=' + lat + '%2C' + lng;
 }
-
-/* ---------- group tasks: fee split maths ---------- */
 function groupShare(o){
   const members = (o && o.groupMembers) || [];
   const payable = Math.max(0, (o ? o.fee : 0) - (o && o.promoDiscount ? o.promoDiscount : 0));
   return {members, count: members.length + 1, perPerson: Math.round(payable / (members.length + 1))};
 }
-
-/* ---------- promo codes ---------- */
-/* codeObj: {pct, maxUses, uses?, active, expiresAt}; redemptions counted from orders by the caller.
-   The discount comes off the fee the CUSTOMER pays; the courier still earns the full fee
-   (the platform absorbs it), so `cut` stays based on o.fee. Returns null when not usable. */
 function promoDiscount(codeObj, fee, redemptions, now){
   if(!codeObj || codeObj.active === false) return null;
   if(codeObj.expiresAt && now > codeObj.expiresAt) return null;
@@ -537,13 +486,9 @@ function promoDiscount(codeObj, fee, redemptions, now){
   const pct = Math.min(100, Math.max(0, +codeObj.pct || 0));
   if(!pct) return null;
   let amount = Math.round(fee * pct / 100);
-  amount = Math.min(amount, Math.max(0, fee - 100)); /* never make the fee negative or zero */
+  amount = Math.min(amount, Math.max(0, fee - 100)); 
   return amount > 0 ? {pct, amount} : null;
 }
-
-/* ---------- notification inbox (derived client-side from live order data) ----------
-   No extra collection and no server needed: events are recomputed from the orders
-   the user already receives. Read state is per-browser localStorage. */
 function deriveNotifs(me, orders, settled, now){
   if(!me || !me.username) return [];
   now = now || Date.now();
@@ -568,7 +513,7 @@ function deriveNotifs(me, orders, settled, now){
       if(o.price && o.price.at && !o.price.confirmedAt && o.status === 'taken') out.push({key:'pricewait:' + o.id + ':' + o.price.msgId, at:o.price.at, type:'pricewait', oid:o.id, title:'Waiting for price confirmation', body:'You sent ' + naira(o.price.amount) + ' for ' + o.item});
       if(o.paid && o.paid.at && !o.received) out.push({key:'paid:' + o.id + ':' + o.paid.at, at:o.paid.at, type:'paid', oid:o.id, title:'Customer paid', body:'Confirm receipt for ' + o.item + ' when the money lands'});
       if(o.status === 'done' && o.doneAt && cutFor(o) > 0 && !settled[o.id]) out.push({key:'settle:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'settle', oid:o.id, title:'Settlement due', body:'You owe NileDash ' + naira(cutFor(o)) + ' for ' + o.item});
-      if(o.status === 'open') {} /* courier can't be courier of an open order */
+      if(o.status === 'open') {} 
     }
     if(!mine && !myRun && o.status === 'open' && o.urgent && isDue(o) && !isExpired(o) && canTake(o, me) && waitedMs(o) >= URGENT_NUDGE_MS && (mySpots.has(o.from) || (o.from2 && mySpots.has(o.from2))))
       out.push({key:'urgent:' + o.id + ':' + (o.bumpedAt || o.createdAt || 0), at:o.bumpedAt || o.createdAt || 0, type:'urgent', oid:o.id, title:'Urgent task waiting', body:o.item + ' · ' + o.from + ' → ' + o.to});
@@ -580,11 +525,9 @@ const notifReadMap = () => lsGet(notifReadKey(), {});
 const unreadNotifs = list => (list || []).filter(n => !notifReadMap()[n.key]);
 function markNotifRead(key){ const m = notifReadMap(); m[key] = Date.now(); lsSet(notifReadKey(), m); }
 function markAllNotifsRead(list){ const m = notifReadMap(); (list || []).forEach(n => { m[n.key] = Date.now(); }); lsSet(notifReadKey(), m); }
-
-/* ---------- privacy export assembly (pure) ---------- */
 function collectMyData(userDoc, orders, posts, messagesByOrder){
   const u = {...(userDoc || {})};
-  delete u.hash; delete u.salt; /* never export password material, even in local mode */
+  delete u.hash; delete u.salt; 
   const flat = [];
   Object.entries(messagesByOrder || {}).forEach(([oid, msgs]) => (msgs || []).forEach(m => flat.push({oid, ...m})));
   return {

@@ -27,10 +27,8 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/core.js"></script>
-<script>
-$('#logoMark').innerHTML = LOGO; $('#backIc').outerHTML = ico('arrow-left');
+<script>$('#logoMark').innerHTML = LOGO; $('#backIc').outerHTML = ico('arrow-left');
 let adminExists = false;
-
 async function checkAdmin(){
   try{
     if(db) return (await db.doc('admins/_first').get()).exists;
@@ -38,10 +36,6 @@ async function checkAdmin(){
     const legacy = await getUser('admin');
     return !!(legacy && legacy.role === 'admin');
   }catch(e){
-    /* permission-denied here means rules won't let a logged-out visitor probe
-       admins/_first. In a locked-down deployment that almost certainly means an
-       admin already exists — show the login form, not first-time setup. (With the
-       bundled firestore.rules, _first is publicly readable and this never fires.) */
     return !!(db && e && e.code === 'permission-denied');
   }
 }
@@ -49,13 +43,11 @@ async function markAdmin(username){
   if(db){ const b = db.batch(); b.set(db.doc('admins/_first'), {username, at: Date.now()}); b.set(db.doc('admins/' + username), {at: Date.now()}); await b.commit(); await patchUser(username, {role:'admin'}); await refreshMe(); }
   else lsSet('lazynile_admin', {username, at: Date.now()});
 }
-
 function renderAuth(){
   $('#auth').innerHTML = ME ? `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">${ico('log-out')}Log out</button>` : '';
 }
 onAuth = () => { renderAuth(); render(); };
 document.addEventListener('click', e => { if(e.target.closest('#themeBtn')){ const t = toggleTheme(); const b = $('#themeBtn'); if(b) b.innerHTML = ico(t === 'dark' ? 'sun' : 'moon'); } });
-
 function viewSetup(){
   return pageHead('First-time setup', 'Create the admin account', 'No admin exists yet. The account you create here can see settlements and control promos. Do this before sharing the link.') + `<div class="panel" style="max-width:720px"><form id="setupForm" novalidate>
     <p class="note" id="authErr" role="alert" hidden></p>
@@ -89,22 +81,18 @@ const med = a => { if(!a.length) return 0; const b = [...a].sort((x, y) => x - y
 const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
 function analytics(){
   const all = sorted(), done = all.filter(o => o.status === 'done');
-  /* revenue */
   const gross = done.reduce((x, o) => x + o.fee, 0), lazy = done.reduce((x, o) => x + cutFor(o), 0);
   const settledAmt = done.filter(o => S.settled[o.id]).reduce((x, o) => x + cutFor(o), 0);
   const days = Array.from({length:7}, (_, i) => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - (6 - i)); return d; });
   const rev = days.map(d => { const a = d.getTime(), x = done.filter(o => { const t = o.doneAt || o.createdAt; return t >= a && t < a + dayMs; }); return {d, n:x.length, fees:x.reduce((y, o) => y + o.fee, 0)}; });
   const mx = Math.max(1, ...rev.map(r => r.fees));
   const bars = rev.map(r => `<div class="bar-row wide"><span>${r.d.toLocaleDateString('en-NG', {weekday:'short', day:'numeric'})}</span><div class="bar-t"><i style="width:${r.fees ? Math.max(4, r.fees / mx * 100) : 0}%"></i></div><b>${naira(r.fees)}</b></div>`).join('');
-  /* customers */
   const byC = {}; done.forEach(o => { (byC[o.uid] ||= {name:o.name, n:0, spent:0}).n++; byC[o.uid].spent += o.fee; });
   const custs = Object.values(byC), repeat = custs.filter(c => c.n >= 2), everOrdered = new Set(all.map(o => o.uid)).size;
   const top = [...repeat].sort((a, b) => b.n - a.n).slice(0, 5).map(c => `<div class="price-row"><span>${esc(c.name)}</span><b>${c.n} orders · ${naira(c.spent)}</b></div>`).join('');
-  /* speed */
   const acc = all.map(o => { const t = o.firstTakenAt || o.takenAt; return t && o.createdAt ? t - o.createdAt : null; }).filter(x => x !== null && x >= 0);
   const del = done.filter(o => o.takenAt && o.doneAt).map(o => o.doneAt - o.takenAt);
   const fast = acc.filter(x => x <= 10 * 60000).length;
-  /* funnel */
   const cancelled = all.filter(o => o.status === 'cancelled').length, expired = all.filter(isExpired).length, openNow = all.filter(o => o.status === 'open' && !isExpired(o)).length;
   const closed = done.length + cancelled + expired, reposted = all.filter(o => o.bumps).length;
   const drops = all.reduce((x, o) => x + (o.dropLog || []).length, 0);
@@ -115,25 +103,25 @@ function analytics(){
     <div class="two" style="margin-top:14px"><div class="panel"><h3>Speed</h3><div class="price-row"><span>Average time to accept</span><b>${acc.length ? durFmt(avg(acc)) : '—'}</b></div><div class="price-row"><span>Median time to accept</span><b>${acc.length ? durFmt(med(acc)) : '—'}</b></div><div class="price-row"><span>Accepted within 10 min</span><b>${acc.length ? Math.round(fast / acc.length * 100) + '%' : '—'}</b></div><div class="price-row"><span>Average accept to delivered</span><b>${del.length ? durFmt(avg(del)) : '—'}</b></div></div>
     <div class="panel"><h3>Order outcomes</h3><div class="price-row"><span>Delivered</span><b>${done.length}</b></div><div class="price-row"><span>Cancelled</span><b>${cancelled}</b></div><div class="price-row"><span>Expired with no courier</span><b>${expired}</b></div><div class="price-row"><span>Open right now</span><b>${openNow}</b></div><div class="price-row"><span>Completion rate</span><b>${closed ? Math.round(done.length / closed * 100) + '%' : '—'}</b></div><div class="price-row"><span>Reposted or bumped</span><b>${reposted}</b></div><div class="price-row"><span>Courier cancellations and no-shows</span><b>${drops}</b></div></div></div></section>`;
 }
-const dupMatric = u => u.matric ? S.users.filter(x => x.username !== u.username && String(x.matric || '').toUpperCase() === String(u.matric).toUpperCase()) : [];
+const matricOf = u => String((S.private[u.username] || {}).matric || u.matric || '').toUpperCase();
+const dupMatric = u => matricOf(u) ? S.users.filter(x => x.username !== u.username && matricOf(x) === matricOf(u)) : [];
 const vBadge = u => u.vstatus === 'verified' ? '<span class="badge b-done">Verified</span>' : u.vstatus === 'pending' ? '<span class="badge b-open">Pending</span>' : u.vstatus === 'rejected' ? '<span class="badge b-cancelled">Rejected</span>' : '<span class="badge">Not submitted</span>';
 function queues(){
   const pend = S.users.filter(u => u.vstatus === 'pending');
   const vq = pend.map(u => { const d = dupMatric(u); return `<div class="q"><div class="q-h"><b>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></b>${vBadge(u)}</div>
-    <div class="meta"><span>Phone: <b>${esc(u.phone)}</b></span><span>Gender: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(u.matric || '—')}</b></span></div>
+    <div class="meta"><span>Phone: <b>${esc(u.phone)}</b></span><span>Gender: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(matricOf(u) || '—')}</b></span></div>
     ${d.length ? `<p class="note bad">The same matric number is on ${d.map(x => '@' + esc(x.username)).join(', ')}. Check before approving.</p>` : ''}
-    ${u.idPhoto ? `<img class="idthumb" src="${esc(u.idPhoto)}" alt="Student ID submitted by ${esc(u.name)}">` : '<p class="hint">No ID photo attached.</p>'}
+    ${(S.private[u.username] || {}).idPhoto || u.idPhoto ? `<img class="idthumb" src="${esc((S.private[u.username] || {}).idPhoto || u.idPhoto)}" alt="Student ID submitted by ${esc(u.name)}">` : '<p class="hint">No ID photo attached.</p>'}
     <div class="actions"><button class="btn primary sm" data-vok="${esc(u.username)}">${ico('check')}Verify</button><button class="btn sm" data-vno="${esc(u.username)}">${ico('x')}Reject</button></div></div>`; }).join('');
   const fp = S.users.filter(u => u.femaleStatus === 'pending'), fa = S.users.filter(u => u.femaleStatus === 'approved');
   const fq = fp.map(u => `<div class="q"><div class="q-h"><b>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></b>${vBadge(u)}</div>
-    <div class="meta"><span>Gender on signup: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(u.matric || '—')}</b></span></div>
+    <div class="meta"><span>Gender on signup: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(matricOf(u) || '—')}</b></span></div>
     ${u.gender !== 'female' ? '<p class="note bad">This account did not say female at signup, so it cannot be cleared.</p>' : u.vstatus !== 'verified' ? '<p class="note">Not student-verified yet. Verify the matric number first.</p>' : ''}
     <div class="actions"><button class="btn primary sm" data-fok="${esc(u.username)}" ${u.gender !== 'female' ? 'disabled' : ''}>${ico('check')}Clear for female hostels</button><button class="btn sm" data-fno="${esc(u.username)}">${ico('x')}Decline</button></div></div>`).join('');
   const fl = fa.map(u => `<div class="price-row"><span>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></span><button class="btn sm" data-frev="${esc(u.username)}">Revoke</button></div>`).join('');
   return `<section class="admin-sec"><h2>Courier verification${pend.length ? ' (' + pend.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Check the matric number against the student record, then verify. ${S.users.filter(u => u.vstatus === 'verified').length} verified so far.${REQUIRE_VERIFIED ? '' : ' Verification is optional for now. Set REQUIRE_VERIFIED to true in core.js to make it a must.'}</p>${vq ? `<div class="queue">${vq}</div>` : '<div class="empty"><p>Nobody is waiting for verification.</p></div>'}</section>
   <section class="admin-sec"><h2>Female hostel clearance${fp.length ? ' (' + fp.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Only approved female couriers see inside-hostel orders for female hostels.</p>${fq ? `<div class="queue">${fq}</div>` : '<div class="empty"><p>No clearance requests.</p></div>'}${fl ? `<div class="panel" style="margin-top:12px"><h3>Cleared couriers (${fa.length})</h3>${fl}</div>` : ''}</section>`;
 }
-
 function auditPanel(){
   const rows = (S.audit || []).slice(0, 50).map(e => `<tr><td>${new Date(e.at).toLocaleString('en-NG', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'})}</td><td>@${esc(e.by)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td><td>${esc(e.detail)}</td></tr>`).join('');
   return `<section class="admin-sec"><h2>Audit log</h2><p class="hint" style="margin-bottom:10px">Who approved, suspended, refunded or settled what, and when. Last 50 actions.</p>${rows ? `<div class="tbl"><table style="min-width:640px"><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><p>No actions logged yet.</p></div>'}</section>`;
@@ -203,7 +191,7 @@ function viewDash(){
     <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to NileDash</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
     <div class="panel switch" style="display:flex;margin-bottom:8px"><div><h3>Promo: couriers keep 100%</h3><p class="hint">Applies to deliveries marked done while it's on. Off means the usual 60/40 split.</p></div>
       <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
-    <div class="panel"><h3>Promo codes</h3><p class="hint">Percentage off the delivery fee for the customer (the courier still earns the full fee, so you absorb the discount). Usage is counted from orders automatically.</p>
+    <div class="panel"><h3>Promo codes</h3>${Object.keys(S.promoCodesMain || {}).length ? '<p class="note bad">Old promo codes are still stored in the public settings document, where anyone can read them. <button class="btn sm" id="promoMigrate" type="button">Move codes to private settings</button></p>' : ''}<p class="hint">Percentage off the delivery fee for the customer (the courier still earns the full fee, so you absorb the discount). Usage is counted from orders automatically.</p>
       ${Object.entries(S.promoCodes || {}).map(([code, c]) => { const used = S.orders.filter(o => o.promoCode === code).length; return `<div class="price-row"><span><b>${esc(code)}</b> · ${c.pct}% off · used ${used}${c.maxUses ? ' of ' + c.maxUses : ''}${c.expiresAt ? ' · until ' + new Date(c.expiresAt).toLocaleDateString('en-NG') : ''} · ${c.active === false ? '<span class="badge b-cancelled">Off</span>' : '<span class="badge b-done">On</span>'}</span><span><button class="btn sm" type="button" data-code-toggle="${esc(code)}">${c.active === false ? 'Enable' : 'Disable'}</button> <button class="btn sm" type="button" data-code-del="${esc(code)}">Delete</button></span></div>`; }).join('') || '<p class="hint">No codes yet.</p>'}
       <form id="codeForm" novalidate><div class="grid2">
         <label>Code<input id="pc-code" required autocapitalize="characters" placeholder="WELCOME10" maxlength="20"></label>
@@ -215,7 +203,6 @@ function viewDash(){
     ${extras()}
     ${rr ? `<section class="admin-sec"><h2>By courier</h2><div class="tbl"><table style="min-width:420px"><thead><tr><th>Courier</th><th class="n">Orders</th><th class="n">Earned</th><th class="n">Owes</th></tr></thead><tbody>${rr}</tbody></table></div></section>` : ''}`;
 }
-
 function render(){
   const app = $('#app'); app.onclick = app.onsubmit = null;
   const err = m => { const e = $('#authErr'); if(e){ e.textContent = m; e.hidden = !m; } };
@@ -229,6 +216,7 @@ function render(){
         if(t.dataset.codeToggle){ const codes = {...(S.promoCodes || {})}; const c = codes[t.dataset.codeToggle]; if(c){ c.active = c.active === false ? true : false; await setPromoCodes(codes); logAudit((c.active ? 'enabled' : 'disabled') + ' promo code', t.dataset.codeToggle); toast('Code ' + t.dataset.codeToggle + (c.active ? ' enabled' : ' disabled')); } }
         if(t.dataset.codeDel){ const codes = {...(S.promoCodes || {})}; delete codes[t.dataset.codeDel]; await setPromoCodes(codes); logAudit('deleted promo code', t.dataset.codeDel); toast('Code deleted'); }
         if(t.id === 'csvBtn') csv();
+        if(t.id === 'promoMigrate'){ await setPromoCodes(S.promoCodes); if(db) await db.doc('settings/main').set({promoCodes: firebase.firestore.FieldValue.delete()}, {merge:true}); logAudit('migrated promo codes to private settings', 'settings/promo'); toast('Promo codes moved to private settings'); }
         if(t.id === 'annClear') await setAnnounce('');
         if(t.dataset.settle){ await setSettled(t.dataset.settle, t.dataset.on === '1'); logAudit(t.dataset.on === '1' ? 'marked settlement received' : 'undid settlement', t.dataset.settle); }
         if(t.dataset.supclose){ await setSupportStatus(t.dataset.supclose, 'closed'); logAudit('closed support message', t.dataset.supclose); toast('Support message closed'); }
