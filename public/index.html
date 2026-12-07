@@ -115,10 +115,30 @@ const getPay = () => lsGet(payKey(), {});
 const setPay = v => lsSet(payKey(), {...getPay(), ...v});
 const ICON = {food:ico('utensils'), box:ico('package'), print:ico('printer'), bag:ico('shopping-bag'), shirt:ico('shirt'), route:ico('route')};
 function footerHTML(){ return `<footer>
-  <div><a class="logo" href="#home"><span>NileDash</span></a><p class="about">Student-powered task and delivery service for campus. Have your tasks handled.</p></div>
+  <div><a class="logo" href="${ME ? '#feed' : '#home'}"><span>NileDash</span></a><p class="about">Student-powered task and delivery service for campus. Have your tasks handled.</p></div>
   <div><h3>Customers</h3><ul><li><a href="#order">Request a task</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">FAQ</a></li><li><a href="#help">Help, terms and privacy</a></li><li><a href="#login">Log in</a></li><li><a href="#signup">Sign up</a></li></ul></div>
   <div><h3>Couriers</h3><ul><li><a href="#board">Courier board</a></li><li><a href="#pricing">Earnings split</a></li></ul></div>
   <div class="legal"><span>© ${new Date().getFullYear()} NileDash. All rights reserved.</span><span>Couriers keep 60% of each delivery fee. NileDash keeps 40%.</span></div></footer>`; }
+const pricingHTML = () => `<section id="pricing"><div class="sec-h"><p class="eyebrow">Pricing</p><h2>Simple fees, shared fairly</h2><p class="sub">Customers pay a flat delivery fee. Couriers keep most of it.</p></div>
+    <div class="two">
+      <div class="panel"><h3>For customers</h3>
+        <div><div class="price-row"><span>Standard delivery</span><b>${naira(BASE_FEE)}</b></div><div class="price-row"><span>Heavy items</span><b>Agreed with courier</b></div><div class="price-row"><span>Long trips, such as the new student car park</span><b>Agreed with courier</b></div><div class="price-row"><span>Food and item cost</span><b>Paid separately</b></div></div>
+        <p class="hint">${naira(BASE_FEE)} is the starting price. The fee can rise with distance and effort. Agree it before the courier leaves.</p></div>
+      <div class="panel"><h3>For couriers</h3>
+        <div class="split" role="img" aria-label="Courier keeps 60 percent, NileDash 40 percent"><div class="r">You keep ${naira(BASE_FEE*(1-CUT))} (60%)</div><div class="l">${naira(BASE_FEE*CUT)}</div></div>
+        <ul class="plain"><li>Anyone can accept orders. Accepting means you agree to the 60/40 split.</li><li>Settle the 40% with NileDash after each delivery.</li><li>During promo periods couriers keep 100% with nothing to settle.</li></ul>
+        <div class="cta-row"><a class="btn dark sm" href="#board">Open the courier board</a></div></div>
+    </div></section>`;
+const faqHTML = () => `<section id="faq"><div class="sec-h"><p class="eyebrow">FAQ</p><h2>Common questions</h2></div>
+    <div style="max-width:780px">
+      <details><summary>How do I pay?${ico('chevron-down','chev')}</summary><p>Your courier confirms the item price in the chat when they reach the vendor. Agree how to pay there. The delivery fee is paid to the courier as well.</p></details>
+      <details><summary>Why can the fee be higher than ${naira(BASE_FEE)}?${ico('chevron-down','chev')}</summary><p>${naira(BASE_FEE)} is the starting price. Heavy items, long distances and big orders take more effort, so the courier may agree a higher fee with you first.</p></details>
+      <details><summary>How do I become a courier?${ico('chevron-down','chev')}</summary><p>Open the courier board and accept any open order. You keep 60% of the delivery fee and settle the other 40% with NileDash within ${SETTLE_DAYS} days. Add your Student ID with a picture of your Student ID card on your Account page so an admin can verify you. Verified couriers get a badge.</p></details>
+      <details><summary>What if no courier accepts my request?${ico('chevron-down','chev')}</summary><p>An open request expires after ${EXPIRE_MS/60000} minutes. You can repost it in one tap, with ${naira(BUMP_FEE)} added to the fee if you want it picked up faster. Urgent requests are pushed to online couriers sooner.</p></details>
+      <details><summary>What if my courier cancels or does not show up?${ico('chevron-down','chev')}</summary><p>If a courier drops your task it goes back on the board. If a courier has not arrived long after their ETA, tap "Courier didn't show" and the task is reposted. Cancellations and no-shows are counted on the courier's profile.</p></details>
+    </div></section>`;
+function viewPricing(){ return pricingHTML(); }
+function viewFaq(){ return faqHTML(); }
 function viewHome(){
   const spotCount = Object.values(SPOTS).reduce((a, g) => a + g.length, 0);
   const spots = Object.entries(SPOTS).map(([g, a]) => `<div><h3 style="margin-bottom:10px">${g}</h3><div class="chips">${a.map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div></div>`).join('');
@@ -155,27 +175,9 @@ function viewHome(){
       <li><h3>Leave a review</h3><p>The courier marks the task delivered. Your review helps reliable couriers get more orders.</p></li>
     </ol></section>
   <section id="services"><div class="sec-h"><p class="eyebrow">What we run</p><h2>Everything between your hostel and the rest of campus</h2></div><div class="cards">${svc}</div></section>
-  <section id="pricing"><div class="sec-h"><p class="eyebrow">Pricing</p><h2>Simple fees, shared fairly</h2><p class="sub">Customers pay a flat delivery fee. Couriers keep most of it.</p></div>
-    <div class="two">
-      <div class="panel"><h3>For customers</h3>
-        <div><div class="price-row"><span>Standard delivery</span><b>${naira(BASE_FEE)}</b></div><div class="price-row"><span>Heavy items</span><b>Agreed with courier</b></div><div class="price-row"><span>Long trips, such as the new student car park</span><b>Agreed with courier</b></div><div class="price-row"><span>Food and item cost</span><b>Paid separately</b></div></div>
-        <p class="hint">${naira(BASE_FEE)} is the starting price. The fee can rise with distance and effort. Agree it before the courier leaves.</p></div>
-      <div class="panel"><h3>For couriers</h3>
-        <div class="split" role="img" aria-label="Courier keeps 60 percent, NileDash 40 percent"><div class="r">You keep ${naira(BASE_FEE*(1-CUT))} (60%)</div><div class="l">${naira(BASE_FEE*CUT)}</div></div>
-        <ul class="plain"><li>Anyone can accept orders. Accepting means you agree to the 60/40 split.</li><li>Settle the 40% with NileDash after each delivery.</li><li>During promo periods couriers keep 100% with nothing to settle.</li></ul>
-        <div class="cta-row"><a class="btn dark sm" href="#board">Open the courier board</a></div></div>
-    </div></section>
-  <section><div class="sec-h"><p class="eyebrow">Coverage</p><h2>Where we pick up and deliver</h2></div>
+  ${pricingHTML()}<section><div class="sec-h"><p class="eyebrow">Coverage</p><h2>Where we pick up and deliver</h2></div>
     <div class="two"><div class="panel">${spots}</div><div class="panel"><h3>Hostels we deliver to</h3><p class="hint">For hostel deliveries, meet at the gate if the courier is not able to enter.</p></div></div></section>
-  <section id="faq"><div class="sec-h"><p class="eyebrow">FAQ</p><h2>Common questions</h2></div>
-    <div style="max-width:780px">
-      <details><summary>How do I pay?${ico('chevron-down','chev')}</summary><p>Your courier confirms the item price in the chat when they reach the vendor. Agree how to pay there. The delivery fee is paid to the courier as well.</p></details>
-      <details><summary>Why can the fee be higher than ${naira(BASE_FEE)}?${ico('chevron-down','chev')}</summary><p>${naira(BASE_FEE)} is the starting price. Heavy items, long distances and big orders take more effort, so the courier may agree a higher fee with you first.</p></details>
-      <details><summary>How do I become a courier?${ico('chevron-down','chev')}</summary><p>Open the courier board and accept any open order. You keep 60% of the delivery fee and settle the other 40% with NileDash within ${SETTLE_DAYS} days. Add your Student ID with a picture of your Student ID card on your Account page so an admin can verify you. Verified couriers get a badge.</p></details>
-      <details><summary>What if no courier accepts my request?${ico('chevron-down','chev')}</summary><p>An open request expires after ${EXPIRE_MS/60000} minutes. You can repost it in one tap, with ${naira(BUMP_FEE)} added to the fee if you want it picked up faster. Urgent requests are pushed to online couriers sooner.</p></details>
-      <details><summary>What if my courier cancels or does not show up?${ico('chevron-down','chev')}</summary><p>If a courier drops your task it goes back on the board. If a courier has not arrived long after their ETA, tap "Courier didn't show" and the task is reposted. Cancellations and no-shows are counted on the courier's profile.</p></details>
-    </div></section>
-  <section><div class="cta-band"><h2>Skip the walk. Stay in your room.</h2><p>Post your first task now, or pick up orders on your way to class and earn on the side.</p><div class="cta-row"><a class="btn lg" href="#order">Request a task</a></div></div></section>`;
+  ${faqHTML()}<section><div class="cta-band"><h2>Skip the walk. Stay in your room.</h2><p>Post your first task now, or pick up orders on your way to class and earn on the side.</p><div class="cta-row"><a class="btn lg" href="#order">Request a task</a></div></div></section>`;
 }
 let PREFILL = null;
 let WANT = null;
@@ -434,13 +436,13 @@ function viewOrder(){
       <div class="price-row" style="border:0;padding:0"><span>Posting as <b>${esc(ME.name)}</b></span><span class="muted">${esc(ME.phone)}</span></div>
       <p class="hint">The courier will call or text this number. <a href="#account">View account</a></p>
     </fieldset>
-    <div class="cta-row"><button class="btn primary lg" type="submit">Post request</button><a class="btn lg" href="#home">Cancel</a></div>
+    <div class="cta-row"><button class="btn primary lg" type="submit">Post request</button><a class="btn lg" href="#orders">Cancel</a></div>
   </form></div>
   <aside class="panel"><h3>Summary</h3>
     <div class="fee-box"><span>Delivery fee</span><b id="feeShow">${naira(BASE_FEE)}</b></div>
     <p class="hint" id="feeNote" role="status"></p>
     <p class="note" id="surge" hidden></p>
-    ${(() => { const pop = popularItems(S.orders); return pop.length ? `<h3 style="margin-top:6px">Popular right now</h3><div class="chips">${pop.map(p => `<button type="button" class="chip" data-menuitem="${esc(p.item)}">${esc(p.item)} · ${esc(p.from)}</button>`).join('')}</div><p class="hint">Tap one to fill the item in, then pick the spot.</p>` : ''; })()}
+    ${(() => { const pop = popularItems(S.orders.filter(o => o.status === 'open' && !isExpired(o))); return pop.length ? `<h3 style="margin-top:6px">Popular right now</h3><div class="chips">${pop.map(p => `<button type="button" class="chip" data-menuitem="${esc(p.item)}">${esc(p.item)} · ${esc(p.from)}</button>`).join('')}</div><p class="hint">Tap one to fill the item in, then pick the spot.</p>` : ''; })()}
     <p class="hint">Food and item cost is separate. Your courier confirms the price in chat when they reach the vendor.</p>
     <h3 style="margin-top:6px">What happens next</h3>
     <ul class="plain"><li>Your request appears on the courier board straight away.</li><li>A courier accepts and you can chat with them.</li><li>You agree payment in chat and receive your order.</li><li>If nobody accepts in ${EXPIRE_MS/60000} minutes the request expires. Repost it in one tap, with ${naira(BUMP_FEE)} extra if you like.</li></ul></aside>
@@ -1238,7 +1240,6 @@ function viewProfile(){
   const pres = presenceOf(uid), isRunner = !!oRun || (pres ? (pres.role === 'runner' || pres.mode === 'runner') : false);
   const rating = isRunner ? ratingOf(uid) : custRatingOf(uid);
   const done = doneCountOf(uid);
-  const revs = (isRunner ? S.orders.filter(o => o.runner && o.runner.uid === uid && o.review && o.review.text) : S.orders.filter(o => o.uid === uid && o.custReview && o.custReview.text)).slice(0, 5);
   const posts = S.posts.filter(p => p.uid === uid).slice(0, 5);
   const state = friendState(uid);
   const acts = state === 'friends' ? `<button class="btn primary sm" type="button" data-dm="${esc(uid)}" data-dmname="${esc(name)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(uid)}">Remove friend</button>`
@@ -1252,7 +1253,6 @@ function viewProfile(){
     ${isRunner ? `<div class="price-row"><span>Deliveries completed</span><b>${done}</b></div>` : ''}
     <div class="cta-row" style="margin-top:10px">${acts}</div>
   </div>
-  ${revs.length ? `<div class="panel"><h3>Recent reviews</h3>${revs.map(o => { const r = isRunner ? o.review : o.custReview; return `<div class="price-row"><span>${starsStr(r.stars)}</span><b>“${esc(r.text)}”</b></div>`; }).join('')}</div>` : ''}
   ${posts.length ? `<h2 style="font-size:1.1rem;margin:18px 0 10px">Posts</h2><div class="posts">${posts.map(postCard).join('')}</div>` : ''}`;
 }
 function bindProfile(){
@@ -1367,6 +1367,7 @@ function viewEarnings(){
 function bindEarn(){ $('#app').onclick = e => { if(e.target.closest('[data-copy-settle]')) copy(settleMsg(), 'Settlement summary copied'); if(e.target.closest('[data-sup-settle]')){ sessionStorage.setItem('lazynile_sup_prefill', settleMsg()); location.hash = '#help'; } }; }
 function histAct(t){
     const o = S.orders.find(x => x.id === (t.dataset.reorder || t.dataset.receipt)); if(!o) return;
+    if(!(o.uid === ME.username || (o.runner && o.runner.uid === ME.username))) return;
     if(t.dataset.reorder){ PREFILL = {item:o.item, from:o.from, from2:o.from2, to:o.to, room:o.room, notes:o.notes, inside:o.inside}; location.hash = '#order'; return; }
     const txt = `NileDash receipt\nOrder: ${o.item}\nRoute: ${o.from}${o.from2 ? ' + ' + o.from2 : ''} → ${o.to}${o.room ? ', ' + o.room : ''}\nCourier: ${o.runner ? o.runner.name : '-'}\nDelivery fee: ${naira(o.fee)}\nDelivered: ${new Date(o.doneAt || o.createdAt).toLocaleString('en-NG')}\nOrder ID: ${o.id}`;
     const el = $('#review'); showOv(el);
@@ -1420,9 +1421,9 @@ function updateTabbar(){
   const el = $('#tabbar'), mk = fx => items.map(([k,hh,l]) => { const on = cur === k, uc = unreadCount(); return `<a href="${hh}" ${on ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti${fx && on && TABP !== cur ? ' pop' : ''}">${TI[k] || TI.board}${k === 'board' && n ? `<em class="${fx ? bumpCls('tb', n) : ''}">${n}</em>` : ''}${k === 'chats' && uc ? `<em class="${fx ? bumpCls('tc', uc) : ''}">${uc}</em>` : ''}</span>${l}</a>`; }).join('');
   const sig = mk(false); if(el._sig === sig) return; el._sig = sig; el.style.setProperty('--n', items.length); el.innerHTML = mk(true); TABP = cur;
 }
-const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], profile:[viewProfile,bindProfile], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
+const views = {pricing:[viewPricing,null],faq:[viewFaq,null],feed:[viewFeed,bindFeed], home:[viewHome,bindHome], profile:[viewProfile,bindProfile], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
 function route(){ const s = pathSegs()[0]; return views[s] ? s : 'home'; }
-const SECTIONS = ['how','services','pricing','faq'];
+const SECTIONS = ['how','services'];
 let pendingChat = null;
 let PROF_USER = '';
 (function(){
@@ -1475,6 +1476,7 @@ function render(){
 }
 window.addEventListener('hashchange', () => {
   const h = location.hash.slice(1);
+  if(h && route() === 'home' && document.getElementById(h) && (SECTIONS.includes(h) || views[h])){ document.getElementById(h).scrollIntoView(); return; }
   if(SECTIONS.includes(h)){
     if(route() !== 'home'){ history.replaceState({}, '', BASE + '/home#' + h); render(); }
     else if(!document.getElementById(h)) render();
