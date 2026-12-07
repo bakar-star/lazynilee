@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>NileDash — Campus tasks, handled by students</title>
-<meta name="description" content="NileDash — campus tasks, handled by students. Request anything from the food court, car park, mini mart or print shop and a nearby courier brings it to your hostel.">
+<meta name="description" content="NileDash — campus tasks, handled by students. Request anything from the food court or anywhere around campus, and a nearby courier brings it to your hostel.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NileDash — Campus tasks">
 <meta property="og:description" content="Your tasks, handled by students on campus. Request anything, a nearby courier accepts it and brings it to your hostel.">
@@ -145,9 +145,9 @@ function viewHome(){
     <div class="hero-copy">
       <p class="eyebrow">Campus task service</p>
       <h1>Your tasks, handled by students on campus.</h1>
-      <p class="lead">Request anything from the food court, car park, mini mart or print shop. A nearby courier accepts it and brings it to your hostel for ${naira(BASE_FEE)}.</p>
+      <p class="lead">Request anything from the food court or anywhere around the campus. A nearby courier accepts it and brings it to your hostel for ${naira(BASE_FEE)}.</p>
       <div class="cta-row"><a class="btn primary lg" href="#signup">Get started, it's free</a><a class="btn lg" href="#login">I already have an account</a></div>
-      <ul class="ticks"><li>${ico('timer')}No in-app payments — you pay your courier directly</li><li>${ico('message-circle')}Agree the price with your courier in chat</li><li>${ico('circle-check')}Lost or missing orders are refunded by NileDash</li></ul>
+      <ul class="ticks"><li>${ico('timer')}No in-app payments — you pay your courier directly</li><li>${ico('message-circle')}Agree the price with your courier in chat</li></ul>
     </div>
     ${heroPreview()}
   </div>
@@ -157,10 +157,10 @@ function viewHome(){
     <div class="stat"><b data-count="${spotCount}">${spotCount}</b><span>Pickup spots</span></div>
     <div class="stat"><b data-count="${HOSTELS.length}">${HOSTELS.length}</b><span>Hostels delivered to</span></div>
   </div>
-  <section id="how"><div class="sec-h"><p class="eyebrow">How it works</p><h2>From your room to your door in four steps</h2></div>
+  <section id="how"><div class="sec-h"><p class="eyebrow">How it works</p><h2>From around the campus to you in four steps</h2></div>
     <ol class="steps">
-      <li><h3>Post your request</h3><p>Say what you need, where to get it and which hostel to deliver to. Add a room number or landmark.</p></li>
-      <li><h3>A courier accepts</h3><p>The first free courier takes it and you see their name, phone number and ETA.</p></li>
+      <li><h3>Post your request</h3><p>Say what you need, where to get it and which hostel or building to deliver to. Add a room number or landmark.</p></li>
+      <li><h3>A courier accepts</h3><p>The first free courier takes it and you see their name, phone number and ETA (Estimated Time of Arrival).</p></li>
       <li><h3>Pay and receive</h3><p>Your courier confirms the item price in chat. Pay as agreed, and message them if anything changes.</p></li>
       <li><h3>Leave a review</h3><p>The courier marks the task delivered. Your review helps reliable couriers get more orders.</p></li>
     </ol></section>
@@ -168,24 +168,22 @@ function viewHome(){
   <section id="pricing"><div class="sec-h"><p class="eyebrow">Pricing</p><h2>Simple fees, shared fairly</h2><p class="sub">Customers pay a flat delivery fee. Couriers keep most of it.</p></div>
     <div class="two">
       <div class="panel"><h3>For customers</h3>
-        <div><div class="price-row"><span>Standard delivery</span><b>${naira(BASE_FEE)}</b></div><div class="price-row"><span>Heavy items, such as a pack of water</span><b>Agreed with courier</b></div><div class="price-row"><span>Long trips, such as the new student car park</span><b>Agreed with courier</b></div><div class="price-row"><span>Food and item cost</span><b>Paid separately</b></div></div>
-        <p class="hint">${naira(BASE_FEE)} is the starting price. The fee can rise with weight, distance and effort. Agree it before the courier leaves.</p></div>
+        <div><div class="price-row"><span>Standard delivery</span><b>${naira(BASE_FEE)}</b></div><div class="price-row"><span>Heavy items</span><b>Agreed with courier</b></div><div class="price-row"><span>Long trips, such as the new student car park</span><b>Agreed with courier</b></div><div class="price-row"><span>Food and item cost</span><b>Paid separately</b></div></div>
+        <p class="hint">${naira(BASE_FEE)} is the starting price. The fee can rise with distance and effort. Agree it before the courier leaves.</p></div>
       <div class="panel"><h3>For couriers</h3>
         <div class="split" role="img" aria-label="Courier keeps 60 percent, NileDash 40 percent"><div class="r">You keep ${naira(BASE_FEE*(1-CUT))} (60%)</div><div class="l">${naira(BASE_FEE*CUT)}</div></div>
-        <ul class="plain"><li>Anyone can accept orders. Accepting means you agree to the 60/40 split.</li><li>Settle the 40% with NileDash after each delivery.</li><li>NileDash covers refunds if an order goes missing.</li><li>During promo periods couriers keep 100% with nothing to settle.</li></ul>
+        <ul class="plain"><li>Anyone can accept orders. Accepting means you agree to the 60/40 split.</li><li>Settle the 40% with NileDash after each delivery.</li><li>During promo periods couriers keep 100% with nothing to settle.</li></ul>
         <div class="cta-row"><a class="btn dark sm" href="#board">Open the courier board</a></div></div>
     </div></section>
   <section><div class="sec-h"><p class="eyebrow">Coverage</p><h2>Where we pick up and deliver</h2></div>
-    <div class="two"><div class="panel">${spots}</div><div class="panel"><h3>Hostels we deliver to</h3><div class="chips">${HOSTELS.map(h => `<span class="chip">${h}</span>`).join('')}</div></div></div></section>
+    <div class="two"><div class="panel">${spots}</div><div class="panel"><h3>Hostels we deliver to</h3><p class="hint">For hostel deliveries, meet at the gate if the courier is not able to enter.</p></div></div></section>
   <section id="faq"><div class="sec-h"><p class="eyebrow">FAQ</p><h2>Common questions</h2></div>
     <div style="max-width:780px">
-      <details><summary>Can a courier come inside a female hostel?${ico('chevron-down','chev')}</summary><p>Only female couriers approved by NileDash can go inside female hostels. Tick "Deliver inside the hostel" on your request and only those couriers will see it on the board. For the boys hostel any courier can take it. Without the tick, your courier meets you at the hostel gate.</p></details>
       <details><summary>How do I pay?${ico('chevron-down','chev')}</summary><p>Your courier confirms the item price in the chat when they reach the vendor. Agree how to pay there. The delivery fee is paid to the courier as well.</p></details>
       <details><summary>Why can the fee be higher than ${naira(BASE_FEE)}?${ico('chevron-down','chev')}</summary><p>${naira(BASE_FEE)} is the starting price. Heavy items, long distances and big orders take more effort, so the courier may agree a higher fee with you first.</p></details>
-      <details><summary>What if my order goes missing?${ico('chevron-down','chev')}</summary><p>NileDash takes responsibility for the service. If an order goes missing the team handles the refund. Contact NileDash as soon as it happens.</p></details>
-      <details><summary>How do I become a courier?${ico('chevron-down','chev')}</summary><p>Open the courier board and accept any open order. You keep 60% of the delivery fee and settle the other 40% with NileDash within ${SETTLE_DAYS} days. Add your matric number on your Account page so an admin can verify you. Verified couriers get a badge.</p></details>
+      <details><summary>How do I become a courier?${ico('chevron-down','chev')}</summary><p>Open the courier board and accept any open order. You keep 60% of the delivery fee and settle the other 40% with NileDash within ${SETTLE_DAYS} days. Add your Student ID with a picture of your Student ID card on your Account page so an admin can verify you. Verified couriers get a badge.</p></details>
       <details><summary>What if no courier accepts my request?${ico('chevron-down','chev')}</summary><p>An open request expires after ${EXPIRE_MS/60000} minutes. You can repost it in one tap, with ${naira(BUMP_FEE)} added to the fee if you want it picked up faster. Urgent requests are pushed to online couriers sooner.</p></details>
-      <details><summary>What if my courier cancels or does not show up?${ico('chevron-down','chev')}</summary><p>If a courier drops your task it goes back on the board. If a courier has not arrived long after their ETA, tap "Courier didn't show" and the task is reposted. Cancellations and no-shows are counted on the courier's profile, and NileDash can suspend repeat offenders.</p></details>
+      <details><summary>What if my courier cancels or does not show up?${ico('chevron-down','chev')}</summary><p>If a courier drops your task it goes back on the board. If a courier has not arrived long after their ETA, tap "Courier didn't show" and the task is reposted. Cancellations and no-shows are counted on the courier's profile.</p></details>
     </div></section>
   <section><div class="cta-band"><h2>Skip the walk. Stay in your room.</h2><p>Post your first task now, or pick up orders on your way to class and earn on the side.</p><div class="cta-row"><a class="btn lg" href="#order">Request a task</a></div></div></section>`;
 }
