@@ -59,6 +59,9 @@ function toggleTheme(){ const t = getTheme() === 'dark' ? 'light' : 'dark'; appl
 try{ applyTheme(getTheme(), false); }catch(_){}
 /* shareable deep link to a task on the board + WhatsApp share text */
 function taskLink(o){ return location.origin + BASE + '/board?task=' + o.id; }
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function taskCode(){ const r = () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return 'ND-' + r() + r() + r() + '-' + r() + r() + r(); }
+function normCode(s){ return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function taskShareText(o){ return 'NileDash task: ' + o.item + '\n' + o.from + ' \u2192 ' + o.to + (o.room ? ', ' + o.room : '') + '\nFee: ' + naira(o.fee) + (o.urgent ? ' \u00b7 URGENT' : '') + '\nCan you help? Open it here: ' + taskLink(o); }
 const QUICK = {runner:["I'm at the vendor",'On my way','Outside','Item unavailable'], customer:["I'm coming down",'Please wait','Thank you']};
 const naira = n => '₦' + Math.round(n).toLocaleString('en-NG');

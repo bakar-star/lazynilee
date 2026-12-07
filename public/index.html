@@ -454,7 +454,7 @@ function bindOrder(){
     const pd = promoNow();
     if(pd && pd.err){ er.textContent = pd.err; er.hidden = false; $('#f-promo').focus(); return; }
     const o = {
-      id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), createdAt: Date.now(), status: 'open',
+      id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), createdAt: Date.now(), status: 'open', code: taskCode(),
       item, from: $('#f-from').value, from2: $('#f-from2').value, when: $('#f-when').value, to: $('#f-to').value, room: $('#f-room').value.trim(), notes: $('#f-notes').value.trim(),
       inside: $('#f-inside').checked, urgent: $('#f-urgent').checked, fee: BASE_FEE + +$('#f-extra').value,
       uid: ME.username, name: ME.name, av: ME.avatar || ''
@@ -530,7 +530,7 @@ function orderCard(o){
   if(o.status === 'done' && mine && !o.review) acts = `<button class="btn dark sm" data-review="${o.id}">${ico('star')}Leave a review</button>` + acts;
   const form = acceptingId === o.id ? acceptForm(o, me) : '';
   return `<article id="task-${o.id}" class="order ${ex ? 'expired' : ''} ${o.urgent && o.status==='open' ? 'urgent' : ''} ${STP[o.id] !== undefined && STP[o.id] !== o.status ? 'changed' : ''}">
-    <div class="o-top"><div class="o-item">${esc(o.item)}</div>${bdg(ostat(o))}</div>
+    <div class="o-top"><div class="o-item">${esc(o.item)}${o.code ? ` <span class="tcode">${esc(o.code)}</span>` : ''}</div>${bdg(ostat(o))}</div>
     <div class="route"><span>${ico('store')}${esc(o.from)}${o.from2 ? ' + ' + esc(o.from2) : ''}</span><i>${ico('arrow-right')}</i><span>${ico('map-pin')}${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span>${o.inside ? '<span>Inside hostel</span>' : ''}${o.status === 'open' && !mine && onMyRoute(o) ? '<span class="rt">On your route</span>' : ''}${o.urgent ? `<span class="u">${ico('zap')}Urgent</span>` : ''}</div>
     <div class="meta"><span>${o.av ? avHTML(o.name, o.av, 'xs') : ico('user')}${esc(o.name)}</span>${phoneVisible(o, ME) ? `<span class="num">${ico('phone')}${esc(phoneOf(o) || 'loading…')}</span>` : (o.runner && o.runner.uid === ME.username ? `<span>${ico('key-round')}Number shows once the item is bought. Use chat.</span>` : '')}${!mine ? custChip(o.uid) : ''}<span class="num">${ico('banknote')}${o.promoDiscount ? '<s>' + naira(o.fee) + '</s> ' + naira(Math.max(0, o.fee - o.promoDiscount)) : naira(o.fee)} fee</span><span>${ico('clock')}${o.bumpedAt ? 'Reposted ' : ''}${ago(o.bumpedAt || o.createdAt)}</span></div>
     ${body}<div class="actions">${acts}</div>${form}</article>`;
@@ -755,7 +755,7 @@ function openChat(oid, fromUrl){
   const el = $('#chat'); showOv(el);
   el.innerHTML = `<div class="chat-back" data-chat-close></div>
   <section class="chat" role="dialog" aria-label="Chat with ${esc(peer)}">
-    <div class="chat-h">${avHTML(peer, o.uid === ME.username ? o.runner.av : o.av)}<div><b>${esc(peer)}</b>${o.uid === ME.username ? `<span class="cchips">${courierChips(o)}</span>` : ''}<small>${esc(o.item)}</small></div><button class="icon-btn" type="button" data-chat-close aria-label="Close chat">${ico('x')}</button></div>
+    <div class="chat-h">${avHTML(peer, o.uid === ME.username ? o.runner.av : o.av)}<div><b>${esc(peer)}</b>${o.uid === ME.username ? `<span class="cchips">${courierChips(o)}</span>` : ''}<small>${esc(o.item)}${o.code ? ' \u00b7 ' + esc(o.code) : ''}</small></div><button class="icon-btn" type="button" data-chat-close aria-label="Close chat">${ico('x')}</button></div>
     <div class="chat-list" id="cm-list"><p class="chat-empty">Say hello. Agree the final fee or leave a voice note.</p></div>
     <div class="chips qr" id="cm-qr">${QUICK[o.uid === ME.username ? 'customer' : 'runner'].map(q => `<button type="button" class="chip" data-qr="${esc(q)}">${esc(q)}</button>`).join('')}${o.runner && o.runner.uid === ME.username && o.status === 'taken' ? '<button type="button" class="chip" data-sendprice>Send item price</button>' : ''}<button type="button" class="chip" data-shareloc>Share my location</button></div>
     <div class="chat-rec" id="cm-rec" hidden><span class="dot"></span><span id="cm-time">0:00</span><button class="btn sm" type="button" id="cm-cancel">Cancel</button><button class="btn primary sm" type="button" id="cm-stop">Send</button></div>

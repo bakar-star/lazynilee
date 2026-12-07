@@ -572,3 +572,6 @@ footer{max-width:1000px;margin-inline:auto;grid-template-columns:minmax(220px,1.
 .sup-reply{background:var(--brand-soft);border-radius:10px;padding:8px 12px;margin-top:8px}
 .sup-reply-form{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .sup-reply-form input{flex:1;min-width:200px}
+
+/* task code chip */
+.tcode{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.72rem;font-weight:700;background:var(--brand-soft);color:var(--brand);border-radius:6px;padding:1px 6px;vertical-align:middle;white-space:nowrap}

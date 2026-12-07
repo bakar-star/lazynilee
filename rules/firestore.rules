@@ -142,10 +142,11 @@ service cloud.firestore {
         && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
         && request.resource.data.keys().hasOnly(['id', 'createdAt', 'status', 'item',
              'from', 'from2', 'when', 'to', 'room', 'notes', 'inside', 'urgent',
-             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount'])
+             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount', 'code'])
         && (!('groupMembers' in request.resource.data)
             || request.resource.data.groupMembers.size() <= 20)
-        && (!('promoCode' in request.resource.data) || validPromo());
+        && (!('promoCode' in request.resource.data) || validPromo())
+        && (!('code' in request.resource.data) || (request.resource.data.code is string && request.resource.data.code.matches('^ND-[A-Z2-9]{3}-[A-Z2-9]{3}$')));
       allow update: if isAdmin()
         // Courier claims an open task. The stored runner carries no phone/bank
         // (those go to contacts/{id}); the PIN likewise never touches this doc.
