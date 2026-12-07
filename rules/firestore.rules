@@ -417,11 +417,12 @@ service cloud.firestore {
     match /presence/{uid} {
       allow get, list: if signedIn();
       allow create, update: if uid == uname()
-        && request.resource.data.keys().hasOnly(['online', 'at', 'role', 'name'])
+        && request.resource.data.keys().hasOnly(['online', 'at', 'role', 'name', 'mode'])
         && request.resource.data.online is bool
         && request.resource.data.at is int
         && request.resource.data.role is string && request.resource.data.role.size() <= 20
-        && request.resource.data.name is string && request.resource.data.name.size() <= 80;
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.mode is string && request.resource.data.mode.size() <= 20;
       allow delete: if uid == uname() || isAdmin();
     }
 

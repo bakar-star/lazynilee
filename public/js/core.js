@@ -272,7 +272,7 @@ function watchUsers(){
   f(); window.addEventListener('storage', () => { f(); notify(); });
 }
 const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', referredBy:u.referredBy || ''});
-function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); lsSet('lazynile_me_cache', ME); startShared(); onAuth(); }
+function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); lsSet('lazynile_me_cache', ME); startShared(); if(!db) setOnline(isOnline(ME.username)); onAuth(); }
 async function refreshMe(){
   if(!ME) return;
   try{
@@ -435,10 +435,10 @@ function weekKey(ts){
 }
 function presenceOf(uid){ if(db) return (S.presence || {})[uid] || null; return lsGet('lazynile_presence', {})[uid] || null; }
 function isOnline(uid){ const p = presenceOf(uid); if(p) return !!p.online && Date.now() - (p.at || 0) < ONLINE_STALE_MS; return ME && uid === ME.username ? lsGet('lazynile_online_' + uid, true) !== false : false; }
-function onlineCourierCount(){ const m = db ? (S.presence || {}) : lsGet('lazynile_presence', {}), now = Date.now(); return Object.values(m).filter(p => p && p.role === 'runner' && p.online && now - (p.at || 0) < ONLINE_STALE_MS).length; }
+function onlineCourierCount(){ const m = db ? (S.presence || {}) : lsGet('lazynile_presence', {}), now = Date.now(); return Object.values(m).filter(p => p && (p.mode === 'runner' || p.role === 'runner') && p.online && now - (p.at || 0) < ONLINE_STALE_MS).length; }
 async function setOnline(v){
   if(!ME) return;
-  const p = {online:!!v, at:Date.now(), role:ME.role, name:ME.name};
+  const p = {online:!!v, at:Date.now(), role:ME.role, name:ME.name, mode: typeof MODE !== 'undefined' ? MODE() : ME.role};
   lsSet('lazynile_online_' + ME.username, !!v);
   if(db){ if(!S.presence) S.presence = {}; S.presence[ME.username] = p; try{ await db.doc('presence/' + ME.username).set(p, {merge:true}); }catch(_){} notify(); }
   else { const m = lsGet('lazynile_presence', {}); m[ME.username] = p; lsSet('lazynile_presence', m); notify(); }
