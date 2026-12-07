@@ -281,6 +281,24 @@ async function refreshMe(){
     const n = meFrom(u); if(JSON.stringify(n) !== JSON.stringify(ME)){ const rc = n.role !== ME.role; ME = n; lsSet('lazynile_me_cache', n); if(rc) startShared(); notify(); }
   }catch(e){}
 }
+async function googleAuth(){
+  if(!auth) throw new Error('Google sign-up is available on the live site. Please use the form here.');
+  const res = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  const u = res.user;
+  let un = null;
+  try{ const m = await db.doc('uids/' + u.uid).get(); if(m.exists) un = m.data().username; }catch(_){}
+  const profile = un ? await getUser(un) : null;
+  return {user: u, username: profile ? un : null, profile};
+}
+async function claimUsername(uid, un){
+  const ref = db.doc('uids/' + uid);
+  const cur = await ref.get();
+  if(cur.exists){
+    if(cur.data().username === un) return;
+    throw new Error('You already started sign-up with a different username. Finish that sign-up or contact support.');
+  }
+  await ref.set({username: un});
+}
 async function doLogin(username, pw){
   let u;
   if(auth){
@@ -298,27 +316,48 @@ async function doLogin(username, pw){
 }
 async function createAccount(d, role){
   const un = d.username.trim().toLowerCase();
+  const google = d.provider === 'google';
   if(!d.name.trim()) throw new Error('Enter your full name.');
   if(!/^[0-9+\s-]{7,16}$/.test(d.phone.trim())) throw new Error('Enter a valid phone number.');
   if(!/^[a-z0-9_.-]{3,24}$/.test(un)) throw new Error('Username must be 3 to 24 letters, numbers, dots, dashes or underscores.');
   if(role !== 'admin' && !['female','male'].includes(d.gender)) throw new Error('Select your gender. It is used to keep female hostels safe.');
-  if(d.password.length < 8) throw new Error('Password must be at least 8 characters.');
-  if(d.password !== d.confirm) throw new Error('The two passwords do not match.');
+  const matric = (d.matric || '').trim().toUpperCase();
+  if(role !== 'admin' && matric.length < 4) throw new Error('Enter your matric / student ID number.');
+  if(!google){
+    if(d.password.length < 8) throw new Error('Password must be at least 8 characters.');
+    if(d.password !== d.confirm) throw new Error('The two passwords do not match.');
+  }
   if(!auth && await getUser(un)) throw new Error('That username is taken. Try another.');
-  const prof = {name:d.name.trim(), phone:d.phone.trim(), gender: d.gender || '', avatar: d.avatar || '', createdAt: Date.now()};
-  const refBy = String(lsGet('lazynile_ref', '') || '').toLowerCase(); 
+  const prof = {name:d.name.trim(), phone:d.phone.trim(), gender: d.gender || '', avatar: d.avatar || '', provider: google ? 'google' : 'password', createdAt: Date.now()};
+  if(google && d.gemail) prof.gemail = String(d.gemail).toLowerCase().slice(0, 80);
+  const refBy = String(lsGet('lazynile_ref', '') || '').toLowerCase();
   if(/^[a-z0-9_.-]{3,24}$/.test(refBy) && refBy !== un) prof.referredBy = refBy;
+  const priv = {};
+  if(role !== 'admin'){ priv.matric = matric; if(d.idPhoto) priv.idPhoto = d.idPhoto; }
+  const savePriv = async () => { if(Object.keys(priv).length) await setPrivate(priv, un); };
+  const pend = async () => { if(d.idPhoto){ try{ await patchUser(un, {vstatus:'pending'}); }catch(_){} } };
   if(auth){
-    try{ await auth.createUserWithEmailAndPassword(un + EMAIL_DOMAIN, d.password); }
-    catch(e){ throw new Error(e.code === 'auth/email-already-in-use' ? 'That username is taken. Try another.' : e.code === 'auth/network-request-failed' ? 'No connection. Check your internet and try again.' : 'Could not create the account. Try again.'); }
-    try{ await putUser(un, {...prof, role: role === 'admin' ? 'member' : role}); }  
-    catch(e){ try{ await auth.currentUser.delete(); }catch(_){} throw new Error('Could not save your profile. Try again.'); }
+    if(google){
+      try{ await claimUsername(d.guid, un); }
+      catch(e){ throw new Error(e.code === 'permission-denied' ? 'That username is taken. Try another.' : (e.message || 'Could not verify that username. Try again.')); }
+      try{ await savePriv(); await putUser(un, {...prof, role}); }
+      catch(e){ try{ await db.doc('uids/' + d.guid).delete(); }catch(_){} throw new Error('Could not save your profile. Try again.'); }
+    } else {
+      try{ await auth.createUserWithEmailAndPassword(un + EMAIL_DOMAIN, d.password); }
+      catch(e){ throw new Error(e.code === 'auth/email-already-in-use' ? 'That username is taken. Try another.' : e.code === 'auth/network-request-failed' ? 'No connection. Check your internet and try again.' : 'Could not create the account. Try again.'); }
+      try{ await putUser(un, {...prof, role}); await savePriv(); }
+      catch(e){ try{ await auth.currentUser.delete(); }catch(_){} throw new Error('Could not save your profile. Try again.'); }
+    }
+    await pend();
   } else {
     const salt = newSalt();
     await putUser(un, {...prof, role, salt, hash: await hashPw(d.password, salt)});
+    await savePriv();
+    await pend();
   }
-  try{ S.lastRecovery = await setupRecovery(un, d.password); }catch(_){ S.lastRecovery = null; }
-  setMe({username:un, ...prof, role});
+  if(google){ S.lastRecovery = null; }
+  else { try{ S.lastRecovery = await setupRecovery(un, d.password); }catch(_){ S.lastRecovery = null; } }
+  setMe({username:un, ...prof, role, vstatus: d.idPhoto ? 'pending' : ''});
 }
 function signOut(){ if(auth) auth.signOut().catch(() => {}); stopShared(); ME = null; lsSet(SESSION_KEY, null); lsSet('lazynile_me_cache', null); onAuth(); toast('Logged out'); }
 async function restoreSession(){
@@ -328,7 +367,7 @@ async function restoreSession(){
 }
 async function verifySession(){
   if(auth){
-    try{ const au = await new Promise(r => { const off = auth.onAuthStateChanged(x => { off(); r(x); }); }); if(au){ const u = await getUser(unFromEmail(au.email)); if(u && !u.suspended) setMe(u); else if(ME && ME.username === unFromEmail(au.email)) signOut(); } else if(ME) signOut(); }catch(e){}
+    try{ const au = await new Promise(r => { const off = auth.onAuthStateChanged(x => { off(); r(x); }); }); if(au){ const un = await unFromEmail(au.email, au.uid); const u = un ? await getUser(un) : null; if(u && !u.suspended) setMe(u); else if(ME && ME.username === un) signOut(); } else if(ME) signOut(); }catch(e){}
     return;
   }
   try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u && !u.suspended) setMe(u); else if(u && u.suspended && ME && ME.username === su) signOut(); } }catch(e){}
@@ -479,7 +518,7 @@ function avatarFrom(file){
 }
 const avHTML = (name, src, cls = '') => `<span class="av ${cls}">${src && String(src).startsWith('data:image/') ? `<img src="${esc(src)}" alt="">` : (name ? esc(initials(name)) : ico('user'))}</span>`;
 const EMAIL_DOMAIN = '@lazynile.app';
-const unFromEmail = e => String(e || '').split('@')[0];
+const unFromEmail = async (email, uid) => { const e = String(email || '').toLowerCase(); if(e.endsWith(EMAIL_DOMAIN)) return e.split('@')[0]; if(db && uid){ try{ const m = await db.doc('uids/' + uid).get(); if(m.exists) return m.data().username; }catch(_){} } return e.split('@')[0]; };
 const BASE = (() => { try{ const p = location.pathname; return (p === '/lazynilee' || p.startsWith('/lazynilee/')) ? '/lazynilee' : ''; }catch(_){ return ''; } })();
 function pathSegs(){ const p = location.pathname.slice(BASE.length).replace(/^\/+/, '').replace(/\/+$/, ''); return p ? p.split('/').filter(Boolean) : []; }
 function goPath(path, replace){
@@ -573,9 +612,10 @@ async function doResetPassword(username, code, newPw){
   }
 }
 function privateOf(uid){ return (db ? (S.private || {}) : lsGet('lazynile_private', {}))[uid] || {}; }
-async function setPrivate(patch){
-  if(db){ await db.doc('private/' + ME.username).set(patch, {merge:true}); return; }
-  const m = lsGet('lazynile_private', {}); m[ME.username] = {...(m[ME.username] || {}), ...patch}; lsSet('lazynile_private', m); S.private = m; if(patch.matric) ME.matric = patch.matric; notify();
+async function setPrivate(patch, un){
+  const u = un || ME.username;
+  if(db){ await db.doc('private/' + u).set(patch, {merge:true}); return; }
+  const m = lsGet('lazynile_private', {}); m[u] = {...(m[u] || {}), ...patch}; lsSet('lazynile_private', m); S.private = m; if(patch.matric && ME && ME.username === u) ME.matric = patch.matric; notify();
 }
 async function putContact(oid, c, merge){
   const cur = (S.contacts[oid] && typeof S.contacts[oid] === 'object') ? S.contacts[oid] : {};

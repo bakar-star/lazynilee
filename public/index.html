@@ -208,8 +208,11 @@ let SHARE_TASK = null;
 try{ const tq = new URLSearchParams(location.search).get('task'); if(tq){ SHARE_TASK = String(tq).slice(0, 64); history.replaceState({}, '', location.pathname); } }catch(_){}
 const goNext = () => { const n = S.next || 'feed'; S.next = null; location.hash = '#' + n; };
 function logout(){ PREFILL = null; closeChat(); closeReview(); signOut(); if(route() === 'home' && !location.hash) render(); else location.hash = '#home'; }
+const GOOGLE_SVG = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>';
 function viewLogin(){
-  return '<div class="authhead">' + pageHead('Welcome back', 'Log in to NileDash', 'Log in to request tasks or pick up orders as a courier.') + '</div>' + `<div class="panel authpanel" style="max-width:520px"><form id="loginForm" novalidate>
+  return '<div class="authhead">' + pageHead('Welcome back', 'Log in to NileDash', 'Log in to request tasks or pick up orders as a courier.') + '</div>' + `<div class="panel authpanel" style="max-width:520px">
+    ${typeof auth !== 'undefined' && auth ? `<button type="button" class="btn lg gbtn" id="gLogin">${GOOGLE_SVG}<span>Continue with Google</span></button><div class="su-or"><span>or</span></div>` : ''}
+    <form id="loginForm" novalidate>
     <p class="note" id="authErr" role="alert" hidden></p>
     <label for="l-user">Username<input id="l-user" autocomplete="username" autocapitalize="none" required></label>
     <label for="l-pass">Password<input id="l-pass" type="password" autocomplete="current-password" required></label>
@@ -217,40 +220,157 @@ function viewLogin(){
     <p class="hint">New to NileDash? <a href="#signup">Create an account</a> · <button type="button" class="linkbtn" id="forgotBtn">Forgot your password?</button></p></form></div>`;
 }
 function viewSignup(){
-  return '<div class="authhead">' + pageHead('Create an account', 'Join NileDash', 'Pick how you will mostly use it. You can switch between Requester and Courier any time.') + '</div>' + `<div class="panel authpanel" style="max-width:640px"><form id="signupForm" class="authform" novalidate>
+  return '<div class="authhead">' + pageHead('Create an account', 'Join NileDash', 'Three quick steps and you are in. You can switch between Requester and Courier any time.') + '</div>' + `<div class="panel authpanel" style="max-width:520px">
+    <div class="su-prog"><div class="su-segs" data-su-segs><i class="on"></i><i></i><i></i></div><span class="su-lab" data-su-lab>Step 1 of 3 — Your details</span></div>
+    <form id="signupForm" class="authform" novalidate>
     <p class="note" id="authErr" role="alert" hidden></p>
-    <div class="grid2">
-      <label for="s-name">Full name<input id="s-name" autocomplete="name" required></label>
-      <label for="s-phone">Phone number <small>Couriers and customers call or text you here</small><input id="s-phone" inputmode="tel" autocomplete="tel" placeholder="0801 234 5678" required></label>
-      <label for="s-user">Username<input id="s-user" autocomplete="username" autocapitalize="none" required></label>
+    <div class="su-step" data-step="1">
+      ${typeof auth !== 'undefined' && auth ? `<button type="button" class="btn lg gbtn" id="gSignup">${GOOGLE_SVG}<span>Continue with Google</span></button><div class="su-or"><span>or fill the form</span></div>` : ''}
+      <div class="grid2">
+        <label for="s-name">Full name<input id="s-name" autocomplete="name" required></label>
+        <label for="s-phone">Phone number <small>Couriers and customers call or text you here</small><input id="s-phone" inputmode="tel" autocomplete="tel" placeholder="0801 234 5678" required></label>
+      </div>
       <div class="av-pick"><span id="s-av-prev">${avHTML('', '', 'lg')}</span><div><input type="file" id="s-avatar" accept="image/*" hidden><button class="btn sm" type="button" id="s-av-btn">Add a profile photo</button> <button class="btn sm" type="button" id="s-av-del" hidden>Remove</button><small class="hint" style="display:block">Optional. You can add or change it later.</small></div></div>
-      <label for="s-pass">Password <small>At least 8 characters</small><input id="s-pass" type="password" autocomplete="new-password" required></label>
-      <label for="s-conf">Confirm password<input id="s-conf" type="password" autocomplete="new-password" required></label>
+      <fieldset class="roles"><legend>Gender <small>Used for safety. Only approved female couriers can enter female hostels.</small></legend><label class="check"><input type="radio" name="gender" value="female"><span>Female</span></label><label class="check"><input type="radio" name="gender" value="male"><span>Male</span></label></fieldset>
+      <fieldset class="roles"><legend>I mainly want to</legend><label class="check"><input type="radio" name="role" value="requester" checked><span>Request tasks<small>Get food, parcels and more delivered</small></span></label><label class="check"><input type="radio" name="role" value="runner"><span>Take tasks<small>Deliver for other students and earn</small></span></label></fieldset>
+      <div class="cta-row"><button class="btn primary lg" type="button" data-su-next="2">Next</button></div>
     </div>
-    <fieldset class="roles"><legend>Gender <small>Used for safety. Only approved female couriers can enter female hostels.</small></legend><label class="check"><input type="radio" name="gender" value="female"><span>Female</span></label><label class="check"><input type="radio" name="gender" value="male"><span>Male</span></label></fieldset>
-    <fieldset class="roles"><legend>I mainly want to</legend><label class="check"><input type="radio" name="role" value="requester" checked><span>Request tasks<small>Get food, parcels and more delivered</small></span></label><label class="check"><input type="radio" name="role" value="runner"><span>Take tasks<small>Deliver for other students and earn</small></span></label></fieldset>
-    <p class="hint">After you sign up we show a one-time recovery code. Save it somewhere safe — it is the only way back in if you forget your password.</p>
-    <div class="cta-row"><button class="btn primary lg" type="submit">Create account</button></div>
+    <div class="su-step" data-step="2" hidden>
+      <label for="s-user">Username<input id="s-user" autocomplete="username" autocapitalize="none" required><small>Your public @name on NileDash — 3 to 24 letters, numbers, dots, dashes or underscores.</small></label>
+      <div data-su-pw style="display:grid;gap:14px">
+        <label for="s-pass">Password <small>At least 8 characters</small><input id="s-pass" type="password" autocomplete="new-password" required></label>
+        <label for="s-conf">Confirm password<input id="s-conf" type="password" autocomplete="new-password" required></label>
+        <p class="hint">After you sign up we show a one-time recovery code. Save it somewhere safe — it is the only way back in if you forget your password.</p>
+      </div>
+      <p class="note ok" data-su-gnote hidden>You are continuing with Google. Choose a username, then add your student ID to finish.</p>
+      <div class="cta-row"><button class="btn lg" type="button" data-su-back="1">Back</button><button class="btn primary lg" type="button" data-su-next="3">Next</button></div>
+    </div>
+    <div class="su-step" data-step="3" hidden>
+      <label for="s-matric">Matric / student ID number<input id="s-matric" autocomplete="off" placeholder="e.g. MAS/2021/001" required></label>
+      <div>
+        <span class="su-lab2">ID card photo <small>(optional — speeds up verification)</small></span>
+        <div class="idrop">
+          <img id="s-idprev" alt="ID card preview" hidden>
+          <div class="cta-row"><button class="btn sm" type="button" id="s-idpick">${ico('image')}Add ID card photo</button><button class="btn sm" type="button" id="s-id-del" hidden>Remove</button></div>
+          <small class="hint">A clear photo of your student ID card. Only NileDash admins can see it, and only to verify that you are a student.</small>
+          <input type="file" id="s-idpic" accept="image/*" hidden>
+        </div>
+      </div>
+      <div class="cta-row"><button class="btn lg" type="button" data-su-back="2">Back</button><button class="btn primary lg" type="submit">Create account</button></div>
+    </div>
     <p class="hint">Already have an account? <a href="#login">Log in</a></p></form></div>`;
 }
 let SIGNUP_AV = '';
+let SU_GOOGLE = null, SU_ID = '';
 function bindAuth(){
-  SIGNUP_AV = '';
+  SIGNUP_AV = ''; SU_ID = '';
+  if(SU_GOOGLE && !(typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === SU_GOOGLE.uid)) SU_GOOGLE = null;
   const app0 = $('#app'), prev = () => { const p = $('#s-av-prev'); if(p){ p.innerHTML = avHTML($('#s-name') ? $('#s-name').value : '', SIGNUP_AV, 'lg'); $('#s-av-btn').textContent = SIGNUP_AV ? 'Change photo' : 'Add a profile photo'; $('#s-av-del').hidden = !SIGNUP_AV; } };
-  app0.onclick = e => { if(e.target.closest('#s-av-btn')) $('#s-avatar').click(); if(e.target.closest('#s-av-del')){ SIGNUP_AV = ''; $('#s-avatar').value = ''; prev(); } };
-  app0.onchange = async e => { if(e.target.id !== 's-avatar' || !e.target.files[0]) return; try{ SIGNUP_AV = await avatarFrom(e.target.files[0]); prev(); }catch(_){ toast('That file is not a usable image.'); } };
-  const err = m => { const e = $('#authErr'); e.textContent = m; e.hidden = !m; };
+  const err = m => { const e = $('#authErr'); if(e){ e.textContent = m; e.hidden = !m; } };
+  const errAt = (sel, m) => { err(m); const el = $(sel); if(el) el.focus(); return false; };
+  const SU_LABELS = {1:'Your details', 2:'Username & password', 3:'Student ID'};
+  const goStep = n => {
+    document.querySelectorAll('.su-step').forEach(el => { el.hidden = +el.dataset.step !== n; });
+    document.querySelectorAll('[data-su-segs] i').forEach((el, i) => { el.className = i < n ? 'on' : ''; });
+    const lab = $('[data-su-lab]'); if(lab) lab.textContent = 'Step ' + n + ' of 3 — ' + SU_LABELS[n];
+  };
+  const v1 = () => {
+    if(!$('#s-name') || !$('#s-name').value.trim()) return errAt('#s-name', 'Enter your full name.');
+    if(!/^[0-9+\s-]{7,16}$/.test($('#s-phone').value.trim())) return errAt('#s-phone', 'Enter a valid phone number.');
+    if(!document.querySelector('[name=gender]:checked')) return err('Select your gender. It is used to keep female hostels safe.');
+    return true;
+  };
+  const v2 = async () => {
+    const unEl = $('#s-user'); if(!unEl) return true;
+    const un = unEl.value.trim().toLowerCase(); unEl.value = un;
+    if(!/^[a-z0-9_.-]{3,24}$/.test(un)) return errAt('#s-user', 'Username must be 3 to 24 letters, numbers, dots, dashes or underscores.');
+    if(!auth){ try{ if(await getUser(un)) return errAt('#s-user', 'That username is taken. Try another.'); }catch(_){} }
+    if(!SU_GOOGLE){
+      if($('#s-pass').value.length < 8) return errAt('#s-pass', 'Password must be at least 8 characters.');
+      if($('#s-pass').value !== $('#s-conf').value) return errAt('#s-conf', 'The two passwords do not match.');
+    }
+    return true;
+  };
+  const v3 = () => {
+    const mEl = $('#s-matric'); if(!mEl) return true;
+    const m = mEl.value.trim().toUpperCase(); mEl.value = m;
+    if(m.length < 4) return errAt('#s-matric', 'Enter your matric / student ID number.');
+    return true;
+  };
+  const applyGoogle = () => {
+    if(!SU_GOOGLE) return;
+    const nm = $('#s-name'); if(nm && !nm.value.trim() && SU_GOOGLE.name) nm.value = SU_GOOGLE.name;
+    if(SU_GOOGLE.photo && !SIGNUP_AV){ SIGNUP_AV = SU_GOOGLE.photo; prev(); }
+    const pw = $('[data-su-pw]'); if(pw) pw.style.display = 'none';
+    const gn = $('[data-su-gnote]'); if(gn) gn.hidden = false;
+  };
+  const googleFlow = async fromSignup => {
+    try{
+      const g = await googleAuth();
+      if(g.profile){
+        if(g.profile.suspended){ try{ await auth.signOut(); }catch(_){} return toast('This account is suspended. Contact NileDash support.'); }
+        SU_GOOGLE = null;
+        setMe(g.profile);
+        lsSet(modeKey(), g.profile.role === 'runner' ? 'runner' : 'requester');
+        renderAuth();
+        toast('Welcome back, ' + g.profile.name.split(' ')[0]);
+        location.hash = '#feed';
+        return;
+      }
+      SU_GOOGLE = {uid:g.user.uid, email:g.user.email || '', name:g.user.displayName || '', photo:g.user.photoURL || ''};
+      if(fromSignup){ applyGoogle(); goStep(2); toast('Google connected. Now choose your username.'); }
+      else location.hash = '#signup';
+    }catch(e){
+      if(e && e.code === 'auth/popup-closed-by-user') return;
+      toast(e && e.message ? e.message : 'Google sign-in failed. Try again.');
+    }
+  };
+  app0.onclick = async e => {
+    if(e.target.closest('#s-av-btn')) return $('#s-avatar').click();
+    if(e.target.closest('#s-av-del')){ SIGNUP_AV = ''; $('#s-avatar').value = ''; return prev(); }
+    if(e.target.closest('#gSignup')) return googleFlow(true);
+    if(e.target.closest('#gLogin')) return googleFlow(false);
+    if(e.target.closest('#s-idpick')) return $('#s-idpic').click();
+    if(e.target.closest('#s-id-del')){ SU_ID = ''; const ip = $('#s-idpic'); if(ip) ip.value = ''; const pv = $('#s-idprev'); if(pv){ pv.hidden = true; pv.src = ''; } const dl = $('#s-id-del'); if(dl) dl.hidden = true; const pk = $('#s-idpick'); if(pk) pk.hidden = false; return; }
+    const nx = e.target.closest('[data-su-next]'), bk = e.target.closest('[data-su-back]');
+    if(nx){ const n = +nx.dataset.suNext; if(n === 2 && !v1()) return; if(n === 3 && !(await v2())) return; err(''); goStep(n); return; }
+    if(bk){ err(''); goStep(+bk.dataset.suBack); }
+  };
+  app0.onchange = async e => {
+    if(e.target.id === 's-avatar' && e.target.files[0]){ try{ SIGNUP_AV = await avatarFrom(e.target.files[0]); prev(); }catch(_){ toast('That file is not a usable image.'); } return; }
+    if(e.target.id === 's-idpic' && e.target.files[0]){
+      try{
+        SU_ID = await compressImage(e.target.files[0], 120000);
+        const pv = $('#s-idprev'); if(pv){ pv.src = SU_ID; pv.hidden = false; }
+        const dl = $('#s-id-del'); if(dl) dl.hidden = false;
+        const pk = $('#s-idpick'); if(pk) pk.hidden = true;
+      }catch(_){ toast('That file is not a usable image.'); }
+    }
+  };
   $('#app').onsubmit = async e => {
-    e.preventDefault(); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.insertAdjacentHTML('afterbegin', ico('loader-circle','spin')); err('');
+    e.preventDefault();
+    if(e.target.id === 'signupForm' && !v3()) return;
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.insertAdjacentHTML('afterbegin', ico('loader-circle','spin')); err('');
     try{
       if(e.target.id === 'loginForm') await doLogin($('#l-user').value, $('#l-pass').value);
-      else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''}, (document.querySelector('[name=role]:checked') || {}).value || 'requester');
+      else {
+        const d = {name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, matric:$('#s-matric').value, idPhoto:SU_ID, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''};
+        if(SU_GOOGLE){ d.provider = 'google'; d.guid = SU_GOOGLE.uid; d.gemail = SU_GOOGLE.email; if(!d.avatar && SU_GOOGLE.photo) d.avatar = SU_GOOGLE.photo; }
+        await createAccount(d, (document.querySelector('[name=role]:checked') || {}).value || 'requester');
+        SU_GOOGLE = null; SU_ID = '';
+      }
       if(e.target.id === 'signupForm'){ S.next = null; lsSet(modeKey(), (document.querySelector('[name=role]:checked') || {}).value || 'requester'); renderAuth(); }
       toast(e.target.id === 'loginForm' ? 'Logged in' : 'Welcome to NileDash');
       const rec = S.lastRecovery; S.lastRecovery = null;
       if(rec && e.target.id === 'signupForm') showRecoveryCode(rec, () => goNext()); else goNext();
-    }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove(); }
+    }catch(x){
+      const msg = x.message || 'Something went wrong. Try again.';
+      err(msg);
+      if(e.target.id === 'signupForm' && /taken/i.test(msg)) goStep(2);
+      btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove();
+    }
   };
+  if(SU_GOOGLE){ applyGoogle(); goStep(2); }
 }
 document.addEventListener('click', async e => {
   if(e.target.closest('#forgotBtn')) return openForgot();

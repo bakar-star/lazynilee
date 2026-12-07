@@ -7,7 +7,9 @@ service cloud.firestore {
       return request.auth != null;
     }
     function uname() {
-      return request.auth.token.email.split('@')[0];
+      return request.auth.token.email.split('@')[1] == 'lazynile.app'
+        ? request.auth.token.email.split('@')[0]
+        : get(/databases/$(database)/documents/uids/$(request.auth.uid)).data.username;
     }
     function isAdmin() {
       return signedIn() && exists(/databases/$(database)/documents/admins/$(uname()));
@@ -92,6 +94,17 @@ service cloud.firestore {
         && (!('avatar' in request.resource.data) || request.resource.data.avatar.size() <= 60000));
       
       allow delete: if isAdmin() || isSelf(userId);
+    }
+
+    match /uids/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['username'])
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[a-z0-9_.-]{3,24}$')
+        && !exists(/databases/$(database)/documents/users/$(request.resource.data.username));
+      allow delete: if signedIn() && request.auth.uid == uid
+        && !exists(/databases/$(database)/documents/users/$(resource.data.username));
     }
 
     match /admins/{adminId} {
