@@ -1,16 +1,7 @@
-/* LaZy Nile service worker — app-shell caching for installability + offline loads.
-   Strategy:
-   - Navigations: network-first, falling back to the cached page (offline SPA shell).
-   - Same-origin static assets (JS/CSS/icons/manifest): stale-while-revalidate, so
-     deploys show up on the next load without manual cache-busting.
-   - Google Fonts + versioned Firebase CDN scripts: cache-first (immutable URLs).
-   - Everything else (Firestore/Auth APIs, non-GET): left completely alone.
-   Bump CACHE_VERSION when the precache list or strategy changes. */
 const CACHE_VERSION = 'lazynilee-v2';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const FONT_CACHE = CACHE_VERSION + '-fonts';
-
 const PRECACHE = [
   './',
   './index.html',
@@ -26,7 +17,6 @@ const PRECACHE = [
   './icons/apple-touch-icon.png',
   './icons/favicon.svg'
 ];
-
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CORE_CACHE)
@@ -34,7 +24,6 @@ self.addEventListener('install', event => {
       .then(() => self.skipWaiting())
   );
 });
-
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
@@ -42,7 +31,6 @@ self.addEventListener('activate', event => {
       .then(() => self.clients.claim())
   );
 });
-
 function staleWhileRevalidate(request, cacheName) {
   return caches.open(cacheName).then(cache =>
     cache.match(request, { ignoreSearch: true }).then(cached => {
@@ -54,7 +42,6 @@ function staleWhileRevalidate(request, cacheName) {
     })
   );
 }
-
 function cacheFirst(request, cacheName) {
   return caches.open(cacheName).then(cache =>
     cache.match(request).then(cached => cached || fetch(request).then(response => {
@@ -63,14 +50,11 @@ function cacheFirst(request, cacheName) {
     }))
   );
 }
-
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   let url;
   try { url = new URL(request.url); } catch (e) { return; }
-
-  // Navigations: network-first so deploys apply immediately; cached shell offline.
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(() =>
@@ -80,8 +64,6 @@ self.addEventListener('fetch', event => {
     );
     return;
   }
-
-  // Immutable third-party assets: Firebase compat SDK (versioned URLs) + font files.
   if (url.hostname === 'www.gstatic.com' && url.pathname.includes('firebasejs')) {
     event.respondWith(cacheFirst(request, RUNTIME_CACHE));
     return;
@@ -94,10 +76,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(staleWhileRevalidate(request, FONT_CACHE));
     return;
   }
-
-  // Same-origin app shell.
   if (url.origin === self.location.origin) {
     event.respondWith(staleWhileRevalidate(request, CORE_CACHE));
   }
-  // All other origins (Firestore/Auth APIs etc.): default browser handling, no caching.
 });

@@ -1,22 +1,4 @@
 rules_version = '2';
-// NileDash Firestore security rules — drafted from how the app actually reads/writes
-// each collection (see core.js / index.html / admin.html). Deploy with:
-//   firebase deploy --only firestore:rules
-// or paste into Firebase Console > Firestore Database > Rules > Publish.
-// WARNING: publishing replaces your live rules immediately. Test with a second
-// test account before relying on this in production.
-//
-// Model: accounts are Firebase Auth users with email "<username>@lazynile.app";
-// the username is the doc id in `users` and in `admins`. Admins are promoted by
-// writing admins/{username} (see markAdmin in admin.html), never by self-service.
-//
-// Privacy: order documents are readable by every signed-in user (the courier
-// board), so they must never contain secrets. Courier phone/bank details and
-// the 4-digit handover PIN live in contacts/{orderId}, readable only by the
-// customer, the assigned courier and admins. Order writes below form a strict
-// status machine: each transition may only touch its own fields, by its own
-// actor, with bounded values (fee/price ranges, rating ranges, text lengths,
-// append-only lists). Anything not listed is denied.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -42,7 +24,7 @@ service cloud.firestore {
         || (o.get('runner', null) != null && o.runner.uid == uname())
         || isAdmin());
     }
-    // ---- order status-machine helpers (update context only) ----
+    
     function isOwner() {
       return resource.data.uid == uname();
     }
@@ -55,11 +37,24 @@ service cloud.firestore {
     function settings() {
       return get(/databases/$(database)/documents/settings/main).data;
     }
-    // Order-create promo check: the code must really exist in settings/main,
-    // be active and unexpired, and the discount must not exceed what the
-    // code's percentage allows (small tolerance for rounding).
+    function promoSettings() {
+      return get(/databases/$(database)/documents/settings/promo).data;
+    }
+    function ratedOrder(oid, uid, stars) {
+      let o = get(/databases/$(database)/documents/orders/$(oid)).data;
+      return o.get('runner', {}).get('uid', '') == uid
+        && o.get('review', {}).get('by', '') == uname()
+        && o.get('review', {}).get('stars', 0) == stars;
+    }
+    function ratedCustomerOrder(oid, uid, stars) {
+      let o = get(/databases/$(database)/documents/orders/$(oid)).data;
+      return o.get('uid', '') == uid
+        && o.get('custReview', {}).get('by', '') == uname()
+        && o.get('custReview', {}).get('stars', 0) == stars;
+    }
+    
     function validPromo() {
-      let codes = settings().get('promoCodes', {});
+      let codes = promoSettings().get('promoCodes', {});
       let code = request.resource.data.promoCode;
       return code in codes
         && codes[code].get('active', true) != false
@@ -71,26 +66,18 @@ service cloud.firestore {
              <= math.floor(request.resource.data.fee * codes[code].pct / 100) + 1;
     }
 
-    // ---- users/{username} -------------------------------------------------
-    // Profile incl. phone, matric, ID photo, payout-adjacent data.
-    // Get: self or admin. List (admin "Users"/verification queues): admin only.
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdmin();
-      // Admin lists all users; a signed-in user may list only accounts referred
-      // by them (for their referral count) — the query must constrain referredBy.
+      
       allow list: if isAdmin()
         || (signedIn() && request.resource.data.get('referredBy', '') == uname());
-      // Signup (createAccount): cannot pre-set privileged fields or admin role.
+      
       allow create: if isSelf(userId)
         && request.resource.data.role in ['member', 'runner', 'requester']
         && !('suspended' in request.resource.data)
         && !('femaleStatus' in request.resource.data)
         && !('vstatus' in request.resource.data);
-      // Self-service edits (avatar, gender, trusted contact, blocks, matric
-      // submission) may not escalate role/suspended, may only *request*
-      // verification/clearance ('pending'), never grant it. Admins unrestricted
-      // (verify/reject, female clearance, suspend/restore, promote to admin).
-      // Photo fields are size-bounded so a profile cannot be used as free storage.
+      
       allow update: if isAdmin() || (isSelf(userId)
         && request.resource.data.role == resource.data.role
         && request.resource.data.get('suspended', false) == resource.data.get('suspended', false)
@@ -98,41 +85,31 @@ service cloud.firestore {
             || request.resource.data.femaleStatus == 'pending')
         && (request.resource.data.get('vstatus', '') == resource.data.get('vstatus', '')
             || request.resource.data.vstatus == 'pending')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['matric', 'idPhoto'])
         && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000)
         && (!('avatar' in request.resource.data) || request.resource.data.avatar.size() <= 60000));
-      // Self-service account deletion (Account page) or admin moderation.
+      
       allow delete: if isAdmin() || isSelf(userId);
     }
 
-    // ---- admins/{username} ------------------------------------------------
-    // '_first' must be readable before login: admin.html checkAdmin() uses it to
-    // decide between the setup form and the login form. This leaks only that an
-    // admin exists (and their username/timestamp in that one doc).
     match /admins/{adminId} {
       allow get: if adminId == '_first' || isSelf(adminId) || isAdmin();
       allow list: if isAdmin();
-      // First-admin setup (markAdmin): only while no admin exists yet.
+      
       allow create: if signedIn()
         && !exists(/databases/$(database)/documents/admins/_first)
         && (adminId == '_first' || isSelf(adminId));
       allow update, delete: if isAdmin();
     }
 
-    // ---- settings/main ----------------------------------------------------
-    // Promo flag + announcement banner. Read at startup before login -> public read.
     match /settings/{docId} {
-      allow read: if true;
+      allow read: if docId == 'main' || signedIn();
       allow write: if isAdmin();
     }
 
-    // ---- orders/{id} ------------------------------------------------------
-    // Every signed-in user live-loads orders from the last 90 days (runner board),
-    // plus their own and jobs they run — hence signed-in read. Writes follow a
-    // status machine; each branch names its actor, its from->to status and the
-    // only fields it may touch. Identity/route fields (uid, createdAt, item,
-    // from, to, inside, when...) are fixed at creation and can never change.
     match /orders/{orderId} {
-      allow get, list: if signedIn();
+      allow get: if signedIn() && (isAdmin() || resource.data.uid == uname() || resource.data.get('runner', {}).get('uid', '') == uname() || resource.data.status == 'open');
+      allow list: if isAdmin() || resource.data.uid == uname() || resource.data.runner.uid == uname() || resource.data.status == 'open';
       allow create: if signedIn()
         && request.resource.data.uid == uname()
         && request.resource.data.status == 'open'
@@ -140,38 +117,43 @@ service cloud.firestore {
         && request.resource.data.createdAt is int
         && request.resource.data.fee is int
         && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
+        && request.resource.data.item is string && request.resource.data.item.size() >= 1 && request.resource.data.item.size() <= 200
+        && (!('notes' in request.resource.data) || request.resource.data.notes.size() <= 1000)
+        && (!('room' in request.resource.data) || request.resource.data.room.size() <= 50)
+        && (!('av' in request.resource.data) || request.resource.data.av.size() <= 60000)
         && request.resource.data.keys().hasOnly(['id', 'createdAt', 'status', 'item',
              'from', 'from2', 'when', 'to', 'room', 'notes', 'inside', 'urgent',
-             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount'])
+             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount', 'code', 'want', 'wantName'])
         && (!('groupMembers' in request.resource.data)
             || request.resource.data.groupMembers.size() <= 20)
-        && (!('promoCode' in request.resource.data) || validPromo());
+        && (!('promoCode' in request.resource.data) || validPromo())
+        && (!('code' in request.resource.data) || (request.resource.data.code is string && request.resource.data.code.matches('^ND-[A-Z2-9]{3}-[A-Z2-9]{3}$')))
+        && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
+        && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80));
       allow update: if isAdmin()
-        // Courier claims an open task. The stored runner carries no phone/bank
-        // (those go to contacts/{id}); the PIN likewise never touches this doc.
+        
         || (signedIn()
           && resource.data.status == 'open'
           && resource.data.uid != uname()
           && request.resource.data.status == 'taken'
           && request.resource.data.runner.uid == uname()
+          && (resource.data.get('want', '') == '' || request.resource.data.runner.uid == resource.data.want)
           && !request.resource.data.runner.keys().hasAny(['phone', 'bank', 'account', 'accName', 'pin'])
           && !('pin' in request.resource.data)
           && changed().hasOnly(['status', 'takenAt', 'firstTakenAt', 'runner', 'claim']))
-        // Group join/leave: any signed-in user may add/remove ONLY themselves
-        // in groupMembers, and only while the task is still open.
+        
         || (signedIn()
           && resource.data.status == 'open'
           && changed().hasOnly(['groupMembers'])
           && request.resource.data.groupMembers.size() <= 20
           && (uname() in request.resource.data.get('groupMembers', [])
               || uname() in resource.data.get('groupMembers', [])))
-        // Customer cancels before the item is bought (also used by
-        // delete-my-account for the customer's open tasks).
+        
         || (isOwner()
           && resource.data.status in ['open', 'taken']
           && request.resource.data.status == 'cancelled'
           && changed().hasOnly(['status', 'cancelledAt']))
-        // Customer reposts / bumps the fee while open: fee may only rise.
+        
         || (isOwner()
           && resource.data.status == 'open'
           && request.resource.data.status == 'open'
@@ -180,8 +162,22 @@ service cloud.firestore {
           && request.resource.data.fee <= 1000000
           && request.resource.data.get('bumps', 0) == resource.data.get('bumps', 0) + 1
           && request.resource.data.get('bumps', 0) <= 50)
-        // Courier drops, or customer reposts after a no-show: taken -> open,
-        // runner/payment state stripped, exactly one dropLog entry appended.
+        
+        || (isOwner()
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'open'
+          && changed().hasOnly(['item', 'from', 'from2', 'to', 'room', 'notes', 'inside', 'urgent', 'when', 'fee', 'promoDiscount', 'want', 'wantName', 'editedAt'])
+          && request.resource.data.item is string
+          && request.resource.data.item.size() >= 1 && request.resource.data.item.size() <= 200
+          && request.resource.data.notes.size() <= 1000
+          && request.resource.data.room.size() <= 50
+          && request.resource.data.fee is int
+          && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
+          && request.resource.data.get('promoDiscount', 0) >= 0
+          && request.resource.data.get('promoDiscount', 0) <= request.resource.data.fee
+          && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
+          && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80)))
+        
         || (resource.data.status == 'taken'
           && (isOwner() || isRunner())
           && request.resource.data.status == 'open'
@@ -194,12 +190,12 @@ service cloud.firestore {
           && request.resource.data.get('dropLog', []).size() <= 50
           && request.resource.data.dropLog[request.resource.data.dropLog.size() - 1].uid
                == resource.data.runner.uid)
-        // Courier marks the item bought.
+        
         || (isRunner()
           && resource.data.status == 'taken'
           && request.resource.data.status == 'bought'
           && changed().hasOnly(['status', 'boughtAt']))
-        // Courier sends the item price (before the customer confirms it).
+        
         || (isRunner()
           && resource.data.status in ['taken', 'bought']
           && changed().hasOnly(['price'])
@@ -209,32 +205,32 @@ service cloud.firestore {
           && request.resource.data.price.amount <= 500000
           && !('confirmedAt' in request.resource.data.price)
           && !resource.data.get('price', {}).keys().hasAny(['confirmedAt']))
-        // Customer confirms the price: amount/message/sender must be untouched.
+        
         || (isOwner()
           && changed().hasOnly(['price'])
           && request.resource.data.price.amount == resource.data.price.amount
           && request.resource.data.price.msgId == resource.data.price.msgId
           && request.resource.data.price.by == resource.data.price.by
           && 'confirmedAt' in request.resource.data.price)
-        // Customer marks the transfer as sent (optional receipt photo, bounded).
+        
         || (isOwner()
           && resource.data.status in ['taken', 'bought']
           && changed().hasOnly(['paid'])
           && request.resource.data.paid.at is int
           && (!('receipt' in request.resource.data.paid)
               || request.resource.data.paid.receipt.size() <= 60000))
-        // Courier confirms the payment arrived.
+        
         || (isRunner()
           && resource.data.status in ['taken', 'bought']
           && changed().hasOnly(['received']))
-        // Either participant files a report: append-only, bounded.
+        
         || ((isOwner() || isRunner())
           && changed().hasOnly(['reports'])
           && request.resource.data.reports.size() == resource.data.get('reports', []).size() + 1
           && request.resource.data.reports.size() <= 20
           && request.resource.data.reports[request.resource.data.reports.size() - 1].by == uname()
           && request.resource.data.reports[request.resource.data.reports.size() - 1].text.size() <= 1000)
-        // Courier rates the customer, once, after delivery.
+        
         || (isRunner()
           && resource.data.status == 'done'
           && changed().hasOnly(['custReview'])
@@ -243,7 +239,7 @@ service cloud.firestore {
           && request.resource.data.custReview.stars >= 1
           && request.resource.data.custReview.stars <= 5
           && request.resource.data.custReview.by == uname())
-        // Customer reviews the courier, once, after delivery.
+        
         || (isOwner()
           && resource.data.status == 'done'
           && changed().hasOnly(['review'])
@@ -253,9 +249,7 @@ service cloud.firestore {
           && request.resource.data.review.stars <= 5
           && request.resource.data.review.by == uname()
           && request.resource.data.review.text.size() <= 500)
-        // Courier completes the handover (the app verifies the PIN against
-        // contacts/{id} inside its transaction). The 40% cut is fixed here:
-        // either 0 during a real promo, or ~40% of the fee — never rewritten.
+        
         || (isRunner()
           && resource.data.status == 'bought'
           && request.resource.data.status == 'done'
@@ -273,19 +267,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ---- contacts/{orderId} -----------------------------------------------
-    // Sensitive per-task data: customer phone, courier phone/bank, handover PIN.
-    // Read: the order's customer and assigned courier (the bought-only reveal of
-    // the customer number is enforced in app code) and admins. List queries are
-    // constrained to the caller's own records (uid / courierUid), which is what
-    // the app's listeners use.
     match /contacts/{oid} {
       allow get: if isParticipant(oid);
       allow list: if isAdmin()
         || resource.data.get('uid', '') == uname()
         || resource.data.get('courierUid', '') == uname();
-      // Created by the customer with the order (customer phone only), or — for
-      // legacy orders that have no record yet — by the assigned courier.
+      
       allow create: if signedIn()
         && ((orderOf(oid).uid == uname()
              && request.resource.data.uid == uname()
@@ -296,18 +283,16 @@ service cloud.firestore {
                 && request.resource.data.courierUid == uname()
                 && request.resource.data.get('uid', orderOf(oid).uid) == orderOf(oid).uid));
       allow update: if isAdmin()
-        // Courier takes the task: fills only the courier fields, and only once
-        // the order itself shows them as the assigned runner.
+        
         || (signedIn()
           && request.resource.data.get('courierUid', '') == uname()
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['courierUid', 'courierName', 'courierPhone', 'bank',
                          'account', 'accName', 'pin'])
           && orderOf(oid).get('runner', null) != null
-          && orderOf(oid).runner.uid == uname())
-        // Courier fields are cleared when the courier drops the task or the
-        // customer reposts after a no-show — by the courier or the customer.
-        // Nobody may rewrite them to point at someone else.
+          && orderOf(oid).runner.uid == uname()
+          && (request.resource.data.get('pin', '') == '' || request.resource.data.pin.matches('^[0-9]{6}$')))
+        
         || (signedIn()
           && request.resource.data.get('courierUid', '') == ''
           && (resource.data.get('courierUid', '') == uname()
@@ -319,14 +304,57 @@ service cloud.firestore {
         || (signedIn() && orderOf(oid).uid == uname());
     }
 
-    // ---- posts/{id} -------------------------------------------------------
+    match /private/{uid} {
+      allow get: if isSelf(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['matric', 'idPhoto'])
+        && (!('matric' in request.resource.data) || (request.resource.data.matric is string && request.resource.data.matric.size() <= 32))
+        && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000);
+      allow update: if isAdmin() || (isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matric', 'idPhoto'])
+        && (!('matric' in request.resource.data) || (request.resource.data.matric is string && request.resource.data.matric.size() <= 32))
+        && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000));
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
+    match /stats/{uid} {
+      allow get, list: if signedIn();
+      allow create: if signedIn()
+        && ((uid == uname()
+             && request.resource.data.get('done', 0) == 1
+             && !('ratingCount' in request.resource.data))
+            || (request.resource.data.get('ratingCount', 0) == 1
+                && request.resource.data.get('lastRatedOrder', '') != ''
+                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.get('ratingSum', 0)))
+            || (request.resource.data.get('cRatingCount', 0) == 1
+                && request.resource.data.get('cLastRatedOrder', '') != ''
+                && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.get('cRatingSum', 0))));
+      allow update: if signedIn()
+        && (((uid == uname()
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'name'])
+             && request.resource.data.done == resource.data.get('done', 0) + 1)
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'lastRatedOrder', 'name'])
+                && request.resource.data.ratingCount == resource.data.get('ratingCount', 0) + 1
+                && request.resource.data.ratingSum - resource.data.get('ratingSum', 0) >= 1
+                && request.resource.data.ratingSum - resource.data.get('ratingSum', 0) <= 5
+                && request.resource.data.lastRatedOrder != resource.data.get('lastRatedOrder', '')
+                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.ratingSum - resource.data.get('ratingSum', 0)))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cRatingSum', 'cRatingCount', 'cLastRatedOrder', 'name'])
+                && request.resource.data.cRatingCount == resource.data.get('cRatingCount', 0) + 1
+                && request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0) >= 1
+                && request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0) <= 5
+                && request.resource.data.cLastRatedOrder != resource.data.get('cLastRatedOrder', '')
+                && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0)))));
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
     match /posts/{postId} {
       allow read: if signedIn();
       allow create: if signedIn()
         && request.resource.data.uid == uname()
-        && request.resource.data.text.size() <= 2000;
-      // Replies are append-only; author/createdAt can never change, and the
-      // reply must be the caller's own, bounded in count and length.
+        && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000;
+      
       allow update: if signedIn()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
@@ -338,43 +366,67 @@ service cloud.firestore {
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
     }
 
-    // ---- settled/{orderId} ------------------------------------------------
-    // "Runner has paid NileDash's 40%" markers, toggled only from the admin page.
     match /settled/{id} {
       allow read: if signedIn();
       allow write: if isAdmin();
     }
 
-    // ---- lastmsg/{orderId} ------------------------------------------------
-    // Unread-chat pointers: {oid, at, uid, members:[customer, runner]}.
     match /lastmsg/{oid} {
       allow read: if signedIn() && uname() in resource.data.members;
       allow create, update: if signedIn() && uname() in request.resource.data.members;
       allow delete: if isAdmin();
     }
 
-    // ---- messages/{id} ----------------------------------------------------
-    // One chat per order. Only the customer/runner on that order (or an admin,
-    // for dispute review) may read or send. 'system' messages are sent by a
-    // participant's client, so the sender check is on the auth user, not m.uid.
-    // Text and voice payloads are size-bounded.
     match /messages/{id} {
       allow read: if isParticipant(resource.data.oid);
       allow create: if isParticipant(request.resource.data.oid)
         && (request.resource.data.uid == uname() || request.resource.data.uid == 'system')
         && (!('text' in request.resource.data) || request.resource.data.text.size() <= 4000)
         && (!('data' in request.resource.data) || request.resource.data.data.size() <= 1000000);
-      // Messages are immutable: no update/delete grants.
+      
     }
 
-    // ---- audit/{id} -------------------------------------------------------
-    // Admin action log. Entries are written by the acting admin's client.
     match /audit/{id} {
       allow read: if isAdmin();
-      allow create: if signedIn() && request.resource.data.by == uname();
+      allow create: if isAdmin() && request.resource.data.by == uname();
       allow update, delete: if isAdmin();
     }
 
-    // Everything else: denied by default.
+    match /recovery/{uid} {
+      allow get: if true;
+      allow create, update: if isSelf(uid)
+        && request.resource.data.iv is string && request.resource.data.iv.size() <= 100
+        && request.resource.data.data is string && request.resource.data.data.size() <= 4000
+        && request.resource.data.updatedAt is int;
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
+    match /support/{id} {
+      allow get: if isAdmin() || resource.data.uid == uname();
+      allow list: if isAdmin() || resource.data.get('uid', '') == uname();
+      allow create: if (signedIn()
+        && request.resource.data.uid == uname()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.at is int
+        && request.resource.data.status == 'open'
+        && !('reply' in request.resource.data))
+        || (request.auth == null
+        && request.resource.data.uid == ''
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.contact is string
+        && request.resource.data.contact.size() >= 3
+        && request.resource.data.contact.size() <= 254
+        && (!('name' in request.resource.data) || request.resource.data.name.size() <= 80)
+        && request.resource.data.at is int
+        && request.resource.data.status == 'open'
+        && !('reply' in request.resource.data));
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
+    }
+
   }
 }
