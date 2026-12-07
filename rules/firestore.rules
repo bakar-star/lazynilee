@@ -46,6 +46,12 @@ service cloud.firestore {
         && o.get('review', {}).get('by', '') == uname()
         && o.get('review', {}).get('stars', 0) == stars;
     }
+    function ratedCustomerOrder(oid, uid, stars) {
+      let o = get(/databases/$(database)/documents/orders/$(oid)).data;
+      return o.get('uid', '') == uid
+        && o.get('custReview', {}).get('by', '') == uname()
+        && o.get('custReview', {}).get('stars', 0) == stars;
+    }
     
     function validPromo() {
       let codes = promoSettings().get('promoCodes', {});
@@ -117,11 +123,13 @@ service cloud.firestore {
         && (!('av' in request.resource.data) || request.resource.data.av.size() <= 60000)
         && request.resource.data.keys().hasOnly(['id', 'createdAt', 'status', 'item',
              'from', 'from2', 'when', 'to', 'room', 'notes', 'inside', 'urgent',
-             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount', 'code'])
+             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount', 'code', 'want', 'wantName'])
         && (!('groupMembers' in request.resource.data)
             || request.resource.data.groupMembers.size() <= 20)
         && (!('promoCode' in request.resource.data) || validPromo())
-        && (!('code' in request.resource.data) || (request.resource.data.code is string && request.resource.data.code.matches('^ND-[A-Z2-9]{3}-[A-Z2-9]{3}$')));
+        && (!('code' in request.resource.data) || (request.resource.data.code is string && request.resource.data.code.matches('^ND-[A-Z2-9]{3}-[A-Z2-9]{3}$')))
+        && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
+        && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80));
       allow update: if isAdmin()
         
         || (signedIn()
@@ -129,6 +137,7 @@ service cloud.firestore {
           && resource.data.uid != uname()
           && request.resource.data.status == 'taken'
           && request.resource.data.runner.uid == uname()
+          && (resource.data.get('want', '') == '' || request.resource.data.runner.uid == resource.data.want)
           && !request.resource.data.runner.keys().hasAny(['phone', 'bank', 'account', 'accName', 'pin'])
           && !('pin' in request.resource.data)
           && changed().hasOnly(['status', 'takenAt', 'firstTakenAt', 'runner', 'claim']))
@@ -153,6 +162,21 @@ service cloud.firestore {
           && request.resource.data.fee <= 1000000
           && request.resource.data.get('bumps', 0) == resource.data.get('bumps', 0) + 1
           && request.resource.data.get('bumps', 0) <= 50)
+        
+        || (isOwner()
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'open'
+          && changed().hasOnly(['item', 'from', 'from2', 'to', 'room', 'notes', 'inside', 'urgent', 'when', 'fee', 'promoDiscount', 'want', 'wantName', 'editedAt'])
+          && request.resource.data.item is string
+          && request.resource.data.item.size() >= 1 && request.resource.data.item.size() <= 200
+          && request.resource.data.notes.size() <= 1000
+          && request.resource.data.room.size() <= 50
+          && request.resource.data.fee is int
+          && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
+          && request.resource.data.get('promoDiscount', 0) >= 0
+          && request.resource.data.get('promoDiscount', 0) <= request.resource.data.fee
+          && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
+          && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80)))
         
         || (resource.data.status == 'taken'
           && (isOwner() || isRunner())
@@ -302,7 +326,10 @@ service cloud.firestore {
              && !('ratingCount' in request.resource.data))
             || (request.resource.data.get('ratingCount', 0) == 1
                 && request.resource.data.get('lastRatedOrder', '') != ''
-                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.get('ratingSum', 0))));
+                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.get('ratingSum', 0)))
+            || (request.resource.data.get('cRatingCount', 0) == 1
+                && request.resource.data.get('cLastRatedOrder', '') != ''
+                && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.get('cRatingSum', 0))));
       allow update: if signedIn()
         && (((uid == uname()
              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'name'])
@@ -312,7 +339,13 @@ service cloud.firestore {
                 && request.resource.data.ratingSum - resource.data.get('ratingSum', 0) >= 1
                 && request.resource.data.ratingSum - resource.data.get('ratingSum', 0) <= 5
                 && request.resource.data.lastRatedOrder != resource.data.get('lastRatedOrder', '')
-                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.ratingSum - resource.data.get('ratingSum', 0)))));
+                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.ratingSum - resource.data.get('ratingSum', 0)))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cRatingSum', 'cRatingCount', 'cLastRatedOrder', 'name'])
+                && request.resource.data.cRatingCount == resource.data.get('cRatingCount', 0) + 1
+                && request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0) >= 1
+                && request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0) <= 5
+                && request.resource.data.cLastRatedOrder != resource.data.get('cLastRatedOrder', '')
+                && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0)))));
       allow delete: if isSelf(uid) || isAdmin();
     }
 
@@ -359,17 +392,38 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    match /recovery/{uid} {
+      allow get: if true;
+      allow create, update: if isSelf(uid)
+        && request.resource.data.iv is string && request.resource.data.iv.size() <= 100
+        && request.resource.data.data is string && request.resource.data.data.size() <= 4000
+        && request.resource.data.updatedAt is int;
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
     match /support/{id} {
       allow get: if isAdmin() || resource.data.uid == uname();
       allow list: if isAdmin() || resource.data.get('uid', '') == uname();
-      allow create: if signedIn()
+      allow create: if (signedIn()
         && request.resource.data.uid == uname()
         && request.resource.data.text is string
         && request.resource.data.text.size() >= 1
         && request.resource.data.text.size() <= 2000
         && request.resource.data.at is int
         && request.resource.data.status == 'open'
-        && !('reply' in request.resource.data);
+        && !('reply' in request.resource.data))
+        || (request.auth == null
+        && request.resource.data.uid == ''
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.contact is string
+        && request.resource.data.contact.size() >= 3
+        && request.resource.data.contact.size() <= 254
+        && (!('name' in request.resource.data) || request.resource.data.name.size() <= 80)
+        && request.resource.data.at is int
+        && request.resource.data.status == 'open'
+        && !('reply' in request.resource.data));
       allow update: if isAdmin();
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
     }

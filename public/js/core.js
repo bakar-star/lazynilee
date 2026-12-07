@@ -26,7 +26,7 @@ const isDue = o => { const t = o && o.when ? (new Date(o.when).getTime() || 0) :
 const FEMALE_HOSTELS = HOSTELS.filter(h => h !== 'Boys hostel');
 const insideFemale = o => !!(o && o.inside && FEMALE_HOSTELS.includes(o.to));
 const eligibleInside = u => !!(u && u.gender === 'female' && u.femaleStatus === 'approved');
-const canTake = (o, u) => !insideFemale(o) || eligibleInside(u);
+const canTake = (o, u) => (!insideFemale(o) || eligibleInside(u)) && (!o.want || !u || o.want === u.username);
 const openForRunners = () => S.orders.filter(o => o.status === 'open' && isDue(o) && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
 function strikesOf(uid){
   let cancels = 0, noshows = 0;
@@ -278,7 +278,7 @@ async function createAccount(d, role){
   if(!/^[0-9+\s-]{7,16}$/.test(d.phone.trim())) throw new Error('Enter a valid phone number.');
   if(!/^[a-z0-9_.-]{3,24}$/.test(un)) throw new Error('Username must be 3 to 24 letters, numbers, dots, dashes or underscores.');
   if(role !== 'admin' && !['female','male'].includes(d.gender)) throw new Error('Select your gender. It is used to keep female hostels safe.');
-  if(d.password.length < 6) throw new Error('Password must be at least 6 characters.');
+  if(d.password.length < 8) throw new Error('Password must be at least 8 characters.');
   if(d.password !== d.confirm) throw new Error('The two passwords do not match.');
   if(!auth && await getUser(un)) throw new Error('That username is taken. Try another.');
   const prof = {name:d.name.trim(), phone:d.phone.trim(), gender: d.gender || '', avatar: d.avatar || '', createdAt: Date.now()};
@@ -293,6 +293,7 @@ async function createAccount(d, role){
     const salt = newSalt();
     await putUser(un, {...prof, role, salt, hash: await hashPw(d.password, salt)});
   }
+  try{ S.lastRecovery = await setupRecovery(un, d.password); }catch(_){ S.lastRecovery = null; }
   setMe({username:un, ...prof, role});
 }
 function signOut(){ if(auth) auth.signOut().catch(() => {}); stopShared(); ME = null; lsSet(SESSION_KEY, null); onAuth(); toast('Logged out'); }
@@ -343,7 +344,13 @@ window.addEventListener('offline', () => toast("You're offline. Messages will se
 function badgeOf(n){ return n >= 50 ? ico('trophy') + '50+ deliveries' : n >= 25 ? ico('medal') + '25 deliveries' : n >= 5 ? ico('bike') + '5 deliveries' : ''; }
 async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'NileDash', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
 const phoneVisible = (o, u) => !!(u && o && (o.uid === u.username || (o.runner && o.runner.uid === u.username && o.status === 'bought')));
-function custRatingOf(uid){ const r = S.orders.filter(o => o.uid === uid && o.custReview); return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.custReview.stars, 0) / r.length} : {n:0, avg:0}; }
+function custRatingOf(uid){ const st = statsOf(uid); if(st && st.cRatingCount) return {n:st.cRatingCount, avg:(st.cRatingSum || 0) / st.cRatingCount}; const r = S.orders.filter(o => o.uid === uid && o.custReview); return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.custReview.stars, 0) / r.length} : {n:0, avg:0}; }
+async function bumpCustomerRatingStat(uid, name, stars, oid){
+  if(!uid) return;
+  if(db){ await db.doc('stats/' + uid).set({name:name || uid, cRatingSum: firebase.firestore.FieldValue.increment(stars), cRatingCount: firebase.firestore.FieldValue.increment(1), cLastRatedOrder:oid}, {merge:true}); return; }
+  const m = lsGet('lazynile_stats', {}), c = m[uid] || {name:name || uid, done:0, ratingSum:0, ratingCount:0, cRatingSum:0, cRatingCount:0};
+  c.cRatingSum = (c.cRatingSum || 0) + stars; c.cRatingCount = (c.cRatingCount || 0) + 1; c.cLastRatedOrder = oid; m[uid] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
+}
 const CASE = {open:'Open', investigating:'Investigating', refunded:'Refunded', closed:'Closed'};
 const CASE_BADGE = {open:'b-open', investigating:'b-taken', refunded:'b-bought', closed:'b-done'};
 const caseStatus = r => r.status || (r.reviewed ? 'closed' : 'open');
@@ -376,6 +383,11 @@ async function submitSupport(text){
   else { const a = lsGet('lazynile_support', []); a.unshift(doc); lsSet('lazynile_support', a); S.support = a; notify(); }
   return doc;
 }
+async function submitSupportPublic(d){
+  const doc = {id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), uid:'', name:String((d && d.name) || 'Guest').slice(0, 80), contact:String((d && d.contact) || '').trim().slice(0, 254), text:String((d && d.text) || '').slice(0, 2000), at:Date.now(), status:'open', pub:true};
+  if(db){ await db.collection('support').doc(doc.id).set(doc); return doc; }
+  const a = lsGet('lazynile_support', []); a.unshift(doc); lsSet('lazynile_support', a); return doc;
+}
 async function setSupportStatus(id, status, reply){
   const patch = {status};
   if(reply !== undefined) patch.reply = reply;
@@ -395,6 +407,57 @@ async function bumpRatingStat(uid, name, stars, oid){
   if(db){ await db.doc('stats/' + uid).set({name:name || uid, ratingSum: firebase.firestore.FieldValue.increment(stars), ratingCount: firebase.firestore.FieldValue.increment(1), lastRatedOrder:oid}, {merge:true}); return; }
   const m = lsGet('lazynile_stats', {}), c = m[uid] || {name:name || uid, done:0, ratingSum:0, ratingCount:0};
   c.ratingSum += stars; c.ratingCount++; c.lastRatedOrder = oid; m[uid] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
+}
+const RC_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function genRecoveryCode(){ const b = new Uint8Array(16); if(typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b); else for(let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256); let s = ''; for(let i = 0; i < 16; i++){ s += RC_ALPHABET[b[i] % RC_ALPHABET.length]; if(i % 4 === 3 && i < 15) s += '-'; } return s; }
+const rcClean = c => String(c || '').toUpperCase().replace(/[^A-Z2-9]/g, '');
+const rcB64 = buf => { let s = ''; const u = new Uint8Array(buf); for(let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); };
+const rcUnb64 = s => { const bin = atob(s), u = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+async function rcKey(code){ const dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('niledash-recovery:' + rcClean(code))); return crypto.subtle.importKey('raw', dig, 'AES-GCM', false, ['encrypt', 'decrypt']); }
+async function rcEnc(code, text){ if(typeof crypto === 'undefined' || !crypto.subtle) throw new Error('Recovery codes need this page served over HTTPS.'); const key = await rcKey(code), iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, new TextEncoder().encode(String(text))); return {iv:rcB64(iv), data:rcB64(ct)}; }
+async function rcDec(code, rec){ const key = await rcKey(code); const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:rcUnb64(rec.iv)}, key, rcUnb64(rec.data)); return new TextDecoder().decode(pt); }
+async function getRecoveryDoc(username){
+  if(db){ const s = await db.doc('recovery/' + username).get(); return s.exists ? s.data() : null; }
+  const u = await getUser(username); return u && u.recIv ? {iv:u.recIv, data:u.recData} : null;
+}
+async function setRecoveryCode(username, code, password){
+  const enc = await rcEnc(code, password);
+  if(db){ await db.doc('recovery/' + username).set({...enc, updatedAt:Date.now()}, {merge:true}); return; }
+  await patchUser(username, {recIv:enc.iv, recData:enc.data});
+}
+async function clearRecovery(username){
+  if(db){ await db.doc('recovery/' + username).delete(); return; }
+  await patchUser(username, {recIv:'', recData:''});
+}
+async function decryptRecovery(username, code){
+  const rec = await getRecoveryDoc(username); if(!rec || !rec.iv || !rec.data) return null;
+  try{ return await rcDec(code, rec); }catch(_){ return null; }
+}
+async function setupRecovery(username, password){
+  const code = genRecoveryCode();
+  await setRecoveryCode(username, code, password);
+  return code;
+}
+async function doResetPassword(username, code, newPw){
+  const un = String(username || '').trim().toLowerCase();
+  if(!/^[a-z0-9_.-]{3,24}$/.test(un)) throw new Error('Enter your username.');
+  if(String(newPw || '').length < 8) throw new Error('New password must be at least 8 characters.');
+  if(rcClean(code).length < 8) throw new Error('Enter the recovery code from when you signed up.');
+  const old = await decryptRecovery(un, code);
+  if(!old) throw new Error('That recovery code is incorrect for this username.');
+  if(auth){
+    try{ await auth.signInWithEmailAndPassword(un + EMAIL_DOMAIN, old); }
+    catch(_){ throw new Error('This recovery code no longer matches the account password. Message support from the Help page.'); }
+    try{ await auth.currentUser.updatePassword(newPw); }
+    catch(_){ try{ await auth.signOut(); }catch(__){} throw new Error('Could not reset the password. Try again.'); }
+    try{ await setRecoveryCode(un, code, newPw); }catch(_){}
+    try{ await auth.signOut(); }catch(_){}
+  } else {
+    const u = await getUser(un);
+    if(!u || (await hashPw(old, u.salt)) !== u.hash) throw new Error('This recovery code no longer matches the account password. Message support from the Help page.');
+    const salt = newSalt(); await patchUser(un, {salt, hash: await hashPw(newPw, salt)});
+    try{ await setRecoveryCode(un, code, newPw); }catch(_){}
+  }
 }
 function privateOf(uid){ return (db ? (S.private || {}) : lsGet('lazynile_private', {}))[uid] || {}; }
 async function setPrivate(patch){

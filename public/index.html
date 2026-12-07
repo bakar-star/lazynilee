@@ -186,6 +186,7 @@ function viewHome(){
   <section><div class="cta-band"><h2>Skip the walk. Stay in your room.</h2><p>Post your first task now, or pick up orders on your way to class and earn on the side.</p><div class="cta-row"><a class="btn lg" href="#order">Request a task</a></div></div></section>`;
 }
 let PREFILL = null;
+let WANT = null;
 const PROTECTED = ['feed','order','orders','board','jobs','account','chats','dashboard','earnings','inbox'];
 const ROLE_OF = {order:'requester', orders:'requester', board:'runner', jobs:'runner', earnings:'runner'};
 const modeKey = () => 'lazynile_mode_' + (ME ? ME.username : 'x');
@@ -219,7 +220,7 @@ function viewLogin(){
     <label for="l-user">Username<input id="l-user" autocomplete="username" autocapitalize="none" required></label>
     <label for="l-pass">Password<input id="l-pass" type="password" autocomplete="current-password" required></label>
     <div class="cta-row"><button class="btn primary lg" type="submit">Log in</button></div>
-    <p class="hint">New to NileDash? <a href="#signup">Create an account</a> · Forgot your password? <a href="#help">Contact support</a></p></form></div>`;
+    <p class="hint">New to NileDash? <a href="#signup">Create an account</a> · <button type="button" class="linkbtn" id="forgotBtn">Forgot your password?</button></p></form></div>`;
 }
 function viewSignup(){
   return '<div class="authhead">' + pageHead('Create an account', 'Join NileDash', 'Pick how you will mostly use it. You can switch between Requester and Courier any time.') + '</div>' + `<div class="panel authpanel" style="max-width:640px"><form id="signupForm" class="authform" novalidate>
@@ -229,11 +230,12 @@ function viewSignup(){
       <label for="s-phone">Phone number <small>Couriers and customers call or text you here</small><input id="s-phone" inputmode="tel" autocomplete="tel" placeholder="0801 234 5678" required></label>
       <label for="s-user">Username<input id="s-user" autocomplete="username" autocapitalize="none" required></label>
       <div class="av-pick"><span id="s-av-prev">${avHTML('', '', 'lg')}</span><div><input type="file" id="s-avatar" accept="image/*" hidden><button class="btn sm" type="button" id="s-av-btn">Add a profile photo</button> <button class="btn sm" type="button" id="s-av-del" hidden>Remove</button><small class="hint" style="display:block">Optional. You can add or change it later.</small></div></div>
-      <label for="s-pass">Password <small>At least 6 characters</small><input id="s-pass" type="password" autocomplete="new-password" required></label>
+      <label for="s-pass">Password <small>At least 8 characters</small><input id="s-pass" type="password" autocomplete="new-password" required></label>
       <label for="s-conf">Confirm password<input id="s-conf" type="password" autocomplete="new-password" required></label>
     </div>
     <fieldset class="roles"><legend>Gender <small>Used for safety. Only approved female couriers can enter female hostels.</small></legend><label class="check"><input type="radio" name="gender" value="female"><span>Female</span></label><label class="check"><input type="radio" name="gender" value="male"><span>Male</span></label></fieldset>
     <fieldset class="roles"><legend>I mainly want to</legend><label class="check"><input type="radio" name="role" value="requester" checked><span>Request tasks<small>Get food, parcels and more delivered</small></span></label><label class="check"><input type="radio" name="role" value="runner"><span>Take tasks<small>Deliver for other students and earn</small></span></label></fieldset>
+    <p class="hint">After you sign up we show a one-time recovery code. Save it somewhere safe — it is the only way back in if you forget your password.</p>
     <div class="cta-row"><button class="btn primary lg" type="submit">Create account</button></div>
     <p class="hint">Already have an account? <a href="#login">Log in</a></p></form></div>`;
 }
@@ -250,11 +252,14 @@ function bindAuth(){
       if(e.target.id === 'loginForm') await doLogin($('#l-user').value, $('#l-pass').value);
       else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''}, 'member');
       if(e.target.id === 'signupForm'){ S.next = null; lsSet(modeKey(), (document.querySelector('[name=role]:checked') || {}).value || 'requester'); renderAuth(); }
-      toast(e.target.id === 'loginForm' ? 'Logged in' : 'Welcome to NileDash'); goNext();
+      toast(e.target.id === 'loginForm' ? 'Logged in' : 'Welcome to NileDash');
+      const rec = S.lastRecovery; S.lastRecovery = null;
+      if(rec && e.target.id === 'signupForm') showRecoveryCode(rec, () => goNext()); else goNext();
     }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove(); }
   };
 }
 document.addEventListener('click', async e => {
+  if(e.target.closest('#forgotBtn')) return openForgot();
   if(e.target.closest('#avPick')) return $('#av-file').click();
   if(e.target.closest('#avDel')){ try{ await patchUser(ME.username, {avatar:''}); await refreshMe(); renderAuth(); render(); toast('Photo removed'); }catch(_){ toast('Could not update your photo.'); } }
 });
@@ -281,6 +286,7 @@ function viewAccount(){
       <label for="pay-name">Account name<input id="pay-name" value="${esc(pay.accName)}"></label>
     </div><div><button class="btn sm" type="submit">Save payout details</button></div></form>
     ${ratingRow()}
+    <div class="price-row"><span>As a customer</span><b>${custRatingOf(ME.username).n ? ico('star','fill') + ' ' + custRatingOf(ME.username).avg.toFixed(1) + ' from ' + custRatingOf(ME.username).n + ' deliveries' : 'Not rated yet'}</b></div>
     <div class="price-row"><span>Courier record</span><b>${t.done} delivered · ${t.cancels} cancelled · ${t.noshows} no-show${t.noshows === 1 ? '' : 's'}</b></div>
     <div><button class="btn" id="logoutBtn2" type="button">Log out</button></div></div>
   <div class="panel"><h3>Female hostel clearance</h3>${fem}</div>
@@ -289,10 +295,12 @@ function viewAccount(){
       <label for="v-matric">Matric or student ID number<input id="v-matric" value="${esc(ME.matric)}" required></label>
       <label for="v-photo">Photo of student ID <small>Optional</small><input id="v-photo" type="file" accept="image/*"></label>
       <div><button class="btn primary sm" type="submit">${ME.vstatus === 'pending' ? 'Resubmit' : 'Submit for verification'}</button></div></form>`}</div>
+  <div class="panel"><h3>Password recovery</h3><p class="hint">Save a recovery code and you can reset your password yourself if you forget it — no need to wait for support. Treat the code like a password: anyone who has it can reset your password.</p><div id="recState"><p class="hint">Checking…</p></div></div>
   <div class="panel"><form id="pwForm" novalidate><h3>Change password</h3>
     <p class="note" id="authErr" role="alert" hidden></p>
     <label for="p-old">Current password<input id="p-old" type="password" autocomplete="current-password" required></label>
-    <label for="p-new">New password <small>At least 6 characters</small><input id="p-new" type="password" autocomplete="new-password" required></label>
+    <label for="p-new">New password <small>At least 8 characters</small><input id="p-new" type="password" autocomplete="new-password" required></label>
+    <label for="p-rec">Recovery code <small>Optional. Needed only to keep recovery working with the new password — leave blank and recovery is turned off</small><input id="p-rec" autocomplete="off" autocapitalize="characters"></label>
     <div><button class="btn primary" type="submit">Update password</button></div></form></div>
   <div class="panel"><h3>Invite friends</h3><p class="hint">Share your link. Friends who sign up with it count towards your referrals.</p>
     <div class="price-row"><span>Your referral link</span><b><span class="num">${esc(location.origin + location.pathname)}?ref=${esc(ME.username)}</span></b></div>
@@ -325,7 +333,7 @@ async function deleteMyAccount(){
     try{
       for(const o of S.orders.filter(x => x.uid === ME.username && x.status === 'open')){ try{ await transactOrder(o.id, c => c.status === 'open' ? {...c, status:'cancelled', cancelledAt:Date.now()} : c); }catch(_){} }
       if(auth && auth.currentUser){ try{ await auth.currentUser.delete(); }catch(_){} }
-      if(db){ await db.doc('users/' + ME.username).delete(); try{ await db.doc('private/' + ME.username).delete(); }catch(_){} try{ await db.doc('stats/' + ME.username).delete(); }catch(_){} }
+      if(db){ await db.doc('users/' + ME.username).delete(); try{ await db.doc('private/' + ME.username).delete(); }catch(_){} try{ await db.doc('recovery/' + ME.username).delete(); }catch(_){} try{ await db.doc('stats/' + ME.username).delete(); }catch(_){} }
       else { const all = lsGet('lazynile_users', {}); delete all[ME.username]; lsSet('lazynile_users', all); }
       signOut(); location.hash = '#home'; toast('Your account has been deleted');
     }catch(_){ toast('Could not delete your account. Contact support.'); }
@@ -333,6 +341,7 @@ async function deleteMyAccount(){
 }
 function bindAccount(){
   const app = $('#app'), reload = async () => { await refreshMe(); render(); };
+  (async () => { try{ const rec = await getRecoveryDoc(ME.username); const el = $('#recState'); if(!el) return; el.innerHTML = rec && rec.iv ? `<p class="hint">A recovery code is active for this account.</p><form id="recForm" novalidate><label for="r-cur">Current password</label><input id="r-cur" type="password" autocomplete="current-password" required><div class="cta-row"><button class="btn sm" type="submit" name="recact" value="change">Change recovery code</button><button class="btn sm danger" type="submit" name="recact" value="off">Turn off recovery</button></div></form>` : `<form id="recForm" novalidate><label for="r-cur">Current password</label><input id="r-cur" type="password" autocomplete="current-password" required><p class="hint">No recovery code yet. Create one so a forgotten password never locks you out.</p><div class="cta-row"><button class="btn sm primary" type="submit" name="recact" value="create">Create recovery code</button></div></form>`; }catch(_){ const el = $('#recState'); if(el) el.innerHTML = '<p class="hint">Could not check recovery status.</p>'; } })();
   (async () => { try{ let n = 0; if(db){ const r = await db.collection('users').where('referredBy', '==', ME.username).get(); n = r.size; } else n = S.users.filter(u => u.referredBy === ME.username).length; const el = $('#refCount'); if(el) el.textContent = n + (n === 1 ? ' friend' : ' friends'); }catch(_){ const el = $('#refCount'); if(el) el.textContent = '—'; } })();
   app.onclick = async e => {
     if(e.target.closest('#logoutBtn2')) return logout();
@@ -361,11 +370,29 @@ function bindAccount(){
       catch(_){ toast('Could not save. Try again.'); }
       return;
     }
+    if(e.target.id === 'recForm'){
+      const act = (e.submitter && e.submitter.value) || (document.activeElement && document.activeElement.name === 'recact' ? document.activeElement.value : 'create');
+      const cur = $('#r-cur').value;
+      try{
+        if(auth){ const cu = auth.currentUser; try{ await cu.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(cu.email, cur)); }catch(_){ throw new Error('Current password is incorrect.'); } }
+        else { const u = await getUser(ME.username); if((await hashPw(cur, u.salt)) !== u.hash) throw new Error('Current password is incorrect.'); }
+        if(act === 'off'){ await clearRecovery(ME.username); toast('Password recovery turned off'); render(); return; }
+        const code = await setupRecovery(ME.username, cur);
+        toast('New recovery code created');
+        showRecoveryCode(code, () => render());
+      }catch(x){ toast(x.message || 'Could not update recovery. Try again.'); }
+      return;
+    }
     const er = $('#authErr'); er.hidden = true;
     try{
-      if($('#p-new').value.length < 6) throw new Error('New password must be at least 6 characters.');
+      if($('#p-new').value.length < 8) throw new Error('New password must be at least 8 characters.');
+      const recCode = ($('#p-rec') ? $('#p-rec').value : '').trim();
+      const rec = await getRecoveryDoc(ME.username).catch(() => null);
+      if(recCode){ const dec = await decryptRecovery(ME.username, recCode); if(dec !== $('#p-old').value) throw new Error('Recovery code is incorrect. Leave it blank to turn recovery off instead.'); }
       if(auth){ const cu = auth.currentUser; try{ await cu.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(cu.email, $('#p-old').value)); await cu.updatePassword($('#p-new').value); }catch(_){ throw new Error('Current password is incorrect.'); } }
       else { const u = await getUser(ME.username); if((await hashPw($('#p-old').value, u.salt)) !== u.hash) throw new Error('Current password is incorrect.'); const salt = newSalt(); await patchUser(ME.username, {salt, hash: await hashPw($('#p-new').value, salt)}); }
+      if(recCode){ try{ await setRecoveryCode(ME.username, recCode, $('#p-new').value); }catch(_){} }
+      else if(rec && rec.iv){ try{ await clearRecovery(ME.username); }catch(_){} e.target.reset(); toast('Password updated. Recovery code turned off — create a new one below if you want it back.'); return; }
       e.target.reset(); toast('Password updated');
     }catch(x){ er.textContent = x.message; er.hidden = false; }
   };
@@ -401,6 +428,7 @@ function viewOrder(){
       <label class="check" for="f-group"><input type="checkbox" id="f-group"><span>Share this task with friends<small>Roommates can join and split the fee equally. You pay your share directly to the courier.</small></span></label>
       <label for="f-promo">Promo code <small>Optional</small><input id="f-promo" autocapitalize="characters" placeholder="e.g. WELCOME10" autocomplete="off"></label>
       <p class="hint" id="promoHint" role="status"></p>
+      <div id="wantRow" class="want-row" hidden><span id="wantText"></span><button type="button" class="btn sm" id="wantClear">Remove</button></div>
     </fieldset>
     <fieldset><legend>Your contact</legend>
       <div class="price-row" style="border:0;padding:0"><span>Posting as <b>${esc(ME.name)}</b></span><span class="muted">${esc(ME.phone)}</span></div>
@@ -423,7 +451,7 @@ function bindOrder(){
   const show = () => { const e = $('#feeShow'), fee = BASE_FEE + +$('#f-extra').value, pd = promoNow(); e.textContent = naira(pd && pd.amount ? fee - pd.amount : fee); e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); const n = $('#feeNote'); if(n){ n.textContent = pd ? (pd.amount ? 'Promo ' + pd.code + ' saves you ' + naira(pd.amount) + '.' : pd.err) : ($('#f-group').checked ? 'Friends can join from the board and split this fee.' : ''); } const h = $('#promoHint'); if(h) h.textContent = pd && pd.err ? pd.err : ''; };
   const p0 = !!(PREFILL && PREFILL.to);
   const hint = () => { const h = $('#insHint'); if(h) h.textContent = FEMALE_HOSTELS.includes($('#f-to').value) ? 'Only approved female couriers will see this order.' : 'This hostel has no female-only rule, so any courier can take it.'; };
-  const fill = p => { $('#f-item').value = p.item || ''; if(p.from) $('#f-from').value = p.from; $('#f-from2').value = p.from2 || ''; if(p.to){ $('#f-to').value = p.to; $('#f-room').value = p.room || ''; } $('#f-notes').value = p.notes || ''; $('#f-inside').checked = !!p.inside; hint(); };
+  const fill = p => { $('#f-item').value = p.item || ''; if(p.from) $('#f-from').value = p.from; $('#f-from2').value = p.from2 || ''; if(p.to){ $('#f-to').value = p.to; $('#f-room').value = p.room || ''; } $('#f-notes').value = p.notes || ''; $('#f-inside').checked = !!p.inside; if(p.want){ WANT = {uid:p.want, name:p.wantName || p.want}; const wr = $('#wantRow'); wr.hidden = false; $('#wantText').textContent = 'Requested courier: ' + (p.wantName || p.want) + ' — only they can accept this task.'; } hint(); };
   if(PREFILL){ const p = PREFILL; PREFILL = null; fill(p); }
   const sv = lsGet('lazynile_addr_' + ME.username, null); if(sv && !p0){ $('#f-to').value = sv.to; $('#f-room').value = sv.room || ''; }
   const hr = new Date().getHours(); if((hr >= 12 && hr < 14) || (hr >= 18 && hr < 20)){ const s = $('#surge'); s.hidden = false; s.innerHTML = 'Peak hour: fewer couriers are free. Adding ₦300 gets your order picked up faster. <button type="button" class="btn sm" id="addSurge">Add ₦300</button>'; s.onclick = e => { if(e.target.id === 'addSurge'){ $('#f-extra').value = '300'; show(); s.hidden = true; } }; }
@@ -432,6 +460,7 @@ function bindOrder(){
   $('#f-group').addEventListener('change', show);
   $('#f-to').addEventListener('change', hint); hint(); show();
   f.addEventListener('click', e => {
+    if(e.target.closest('#wantClear')){ WANT = null; const wr = $('#wantRow'); if(wr) wr.hidden = true; return; }
     const u = e.target.closest('[data-usefav]'), d = e.target.closest('[data-favdel]');
     if(u){ const fv = getFavs().find(x => x.id === u.dataset.usefav); if(fv){ fill(fv); toast('Filled in: ' + fv.label); } }
     if(d){ setFavs(getFavs().filter(x => x.id !== d.dataset.favdel)); const c = d.closest('.chip'); c && c.remove(); toast('Removed'); }
@@ -449,11 +478,12 @@ function bindOrder(){
       inside: $('#f-inside').checked, urgent: $('#f-urgent').checked, fee: BASE_FEE + +$('#f-extra').value,
       uid: ME.username, name: ME.name, av: ME.avatar || ''
     };
+    if(WANT && WANT.uid && WANT.uid !== ME.username){ o.want = WANT.uid; o.wantName = WANT.name || WANT.uid; }
     if($('#f-group').checked) o.groupMembers = [];
     if(pd && pd.amount){ o.promoCode = pd.code; o.promoDiscount = pd.amount; }
     const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.insertAdjacentHTML('afterbegin', ico('loader-circle','spin'));
     lsSet('lazynile_addr_' + ME.username, {to:o.to, room:o.room});
-    try{ await putOrder(o); await putContact(o.id, {uid:ME.username, name:ME.name, phone:ME.phone}); toast('Request posted'); FILT.orders = 'active'; location.hash = '#orders'; }
+    try{ await putOrder(o); await putContact(o.id, {uid:ME.username, name:ME.name, phone:ME.phone}); WANT = null; toast('Request posted'); FILT.orders = 'active'; location.hash = '#orders'; }
     catch(err){ toast('Could not post. Check your connection and try again.'); btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove(); }
   });
 }
@@ -493,7 +523,7 @@ function orderCard(o){
   if(o.status === 'done' && myRun) body += `<div class="meta"><span>You earned <b class="num">${naira(o.fee - cutFor(o))}</b></span><span>${cutFor(o) ? 'Settle <b class="num">' + naira(cutFor(o)) + '</b> with NileDash' : 'No settlement (promo)'}</span></div>`;
   let acts = `<button class="btn sm" data-copy="${o.id}">${ico('copy')}Copy for WhatsApp</button>`;
   if(o.status === 'open') acts += `<a class="btn sm" href="${waLink('', taskShareText(o))}" target="_blank" rel="noopener">${ico('share-2')}Share on WhatsApp</a>`;
-  if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : lsGet('lazynile_online_' + ME.username, true) === false ? '<span class="hint" style="align-self:center">Go online to accept</span>' : `<button class="btn primary sm" data-accept="${o.id}">${ico('check')}Accept this order</button>`) + acts + (mine ? `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
+  if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : lsGet('lazynile_online_' + ME.username, true) === false ? '<span class="hint" style="align-self:center">Go online to accept</span>' : `<button class="btn primary sm" data-accept="${o.id}">${ico('check')}Accept this order</button>`) + acts + (mine ? (!ex ? `<button class="btn sm" data-edit="${o.id}">Edit</button>` : '') + `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
   if(o.status === 'open' && mine){
     acts = (ex ? `<button class="btn primary sm" data-bump="${o.id}" data-add="${BUMP_FEE}">${ico('rotate-ccw')}Repost with +${naira(BUMP_FEE)}</button><button class="btn sm" data-bump="${o.id}" data-add="0">Repost, same fee</button>`
       : waitedMs(o) >= BUMP_AFTER_MS ? `<button class="btn primary sm" data-bump="${o.id}" data-add="${BUMP_FEE}">${ico('zap')}Bump +${naira(BUMP_FEE)}</button>` : '') + acts;
@@ -513,13 +543,14 @@ function orderCard(o){
   if((o.status === 'taken' || o.status === 'bought' || o.status === 'done') && (mine || myRun)) acts = `<button class="btn primary sm" data-chat="${o.id}">${ico('message-circle')}Chat${unread(o.id) ? ' <span class="dot-u"></span>' : ''}</button>` + acts;
   if(mine && (o.status === 'done' || o.status === 'cancelled') && !isFav(o)) acts += `<button class="btn sm" data-fav="${o.id}">${ico('star')}Save as favourite</button>`;
   if(mine && (o.status === 'done' || o.status === 'cancelled')) acts += `<button class="btn primary sm" data-reorder="${o.id}">${ico('rotate-ccw')}Reorder</button>` + (o.status === 'done' ? `<button class="btn sm" data-receipt="${o.id}">${ico('receipt')}Receipt</button>` : '');
+  if(mine && o.status === 'done' && o.runner) acts += `<button class="btn sm" data-reqagain="${o.id}">${ico('user-check')}Request ${esc(o.runner.name.split(' ')[0])} again</button>`;
   (o.reports || []).filter(r => r.by === ME.username).forEach(r => { body += `<div class="meta"><span>Your report: <span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span>${r.reason ? ' \u00b7 ' + esc(r.reason) : ''}${r.refund ? ' · refunded ' + naira(r.refund) : ''}</span></div>`; });
   if(o.review) body += `<div class="meta"><span>Review: <b>${starsStr(o.review.stars)}</b>${o.review.text ? ' “' + esc(o.review.text) + '”' : ''}</span></div>`;
   if(o.status === 'done' && mine && !o.review) acts = `<button class="btn dark sm" data-review="${o.id}">${ico('star')}Leave a review</button>` + acts;
   const form = acceptingId === o.id ? acceptForm(o, me) : '';
   return `<article id="task-${o.id}" class="order ${ex ? 'expired' : ''} ${o.urgent && o.status==='open' ? 'urgent' : ''} ${STP[o.id] !== undefined && STP[o.id] !== o.status ? 'changed' : ''}">
     <div class="o-top"><div class="o-item">${esc(o.item)}${o.code ? ` <span class="tcode">${esc(o.code)}</span>` : ''}</div>${bdg(ostat(o))}</div>
-    <div class="route"><span>${ico('store')}${esc(o.from)}${o.from2 ? ' + ' + esc(o.from2) : ''}</span><i>${ico('arrow-right')}</i><span>${ico('map-pin')}${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span>${o.inside ? '<span>Inside hostel</span>' : ''}${o.status === 'open' && !mine && onMyRoute(o) ? '<span class="rt">On your route</span>' : ''}${o.urgent ? `<span class="u">${ico('zap')}Urgent</span>` : ''}</div>
+    <div class="route"><span>${ico('store')}${esc(o.from)}${o.from2 ? ' + ' + esc(o.from2) : ''}</span><i>${ico('arrow-right')}</i><span>${ico('map-pin')}${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span>${o.inside ? '<span>Inside hostel</span>' : ''}${o.status === 'open' && !mine && onMyRoute(o) ? '<span class="rt">On your route</span>' : ''}${o.urgent ? `<span class="u">${ico('zap')}Urgent</span>` : ''}${o.want && o.want === ME.username ? '<span class="wantyou">Requested for you</span>' : ''}${o.want && o.want !== ME.username && !mine ? '<span>Requested for a specific courier</span>' : ''}</div>
     <div class="meta"><span>${o.av ? avHTML(o.name, o.av, 'xs') : ico('user')}${esc(o.name)}</span>${phoneVisible(o, ME) ? `<span class="num">${ico('phone')}${esc(phoneOf(o) || 'loading…')}</span>` : (o.runner && o.runner.uid === ME.username ? `<span>${ico('key-round')}Number shows once the item is bought. Use chat.</span>` : '')}${!mine ? custChip(o.uid) : ''}<span class="num">${ico('banknote')}${o.promoDiscount ? '<s>' + naira(o.fee) + '</s> ' + naira(Math.max(0, o.fee - o.promoDiscount)) : naira(o.fee)} fee</span><span>${ico('clock')}${o.bumpedAt ? 'Reposted ' : ''}${ago(o.bumpedAt || o.createdAt)}</span></div>
     ${body}<div class="actions">${acts}</div>${form}</article>`;
 }
@@ -657,8 +688,9 @@ function bindBoard(){
       $('#payForm').onsubmit = async e => { e.preventDefault(); const f = $('#pay-f').files[0]; let receipt = ''; try{ if(f) receipt = await compressImage(f, 45000); }catch(_){} hideOv(el); const pn = await upd(id, c => ({...c, paid:{at:Date.now(), receipt}}), 'Marked as paid'); if(pn) sysMsg(id, 'Customer says they have paid.'); }; return; }
     if(t.dataset.received){ await upd(t.dataset.received, c => ({...c, received:Date.now()}), 'Payment confirmed'); return sysMsg(t.dataset.received, 'Courier confirmed payment received.'); }
     if(t.dataset.report){ const id = t.dataset.report; return reportModal(id); }
-    if(t.dataset.ratecust){ const id = t.dataset.ratecust;
-      return askText('Rate this customer', 'Enter 1 to 5 stars. Other couriers see the average.', v => { const n = parseInt(v); if(!(n >= 1 && n <= 5)) return toast('Enter a number from 1 to 5.'); upd(id, c => ({...c, custReview:{stars:n, at:Date.now(), by:ME.username}}), 'Thanks. Customer rated.'); }); }
+    if(t.dataset.ratecust){ return openRateCustomer(t.dataset.ratecust); }
+    if(t.dataset.edit){ return openEditTask(t.dataset.edit); }
+    if(t.dataset.reqagain){ const o = get(t.dataset.reqagain); if(o && o.runner){ PREFILL = {item:o.item, from:o.from, from2:o.from2, to:o.to, room:o.room, notes:o.notes, inside:o.inside, want:o.runner.uid, wantName:o.runner.name}; location.hash = '#order'; } return; }
     if(t.dataset.block){ const cur = get(t.dataset.block); if(!cur) return;
       return confirmBox('Block ' + esc(cur.name) + '?', 'You will no longer see their tasks on the board. NileDash is not told unless you also report them.', 'Block', async () => { try{ await patchUser(ME.username, {blocks:[...(ME.blocks || []), cur.uid]}); await refreshMe(); toast('Customer blocked'); render(); }catch(_){ toast('Could not block. Try again.'); } }); }
     if(t.dataset.accept){ acceptingId = t.dataset.accept; return render(); }
@@ -918,6 +950,121 @@ function openReview(oid){
   </form>`;
 }
 function closeReview(){ RV = null; const el = $('#review'); hideOv(el); }
+function showRecoveryCode(code, after){
+  const el = $('#review'); showOv(el);
+  el.innerHTML = `<div class="chat-back"></div><div class="modal" role="dialog" aria-label="Your recovery code">
+    <h3>${ico('key-round')} Save your recovery code</h3>
+    <p class="hint">This code resets your password if you ever forget it. We cannot show it again, so write it down or screenshot it now and keep it somewhere safe. Anyone with this code can reset your password.</p>
+    <p class="reccode num">${esc(code)}</p>
+    <div class="cta-row"><button class="btn" type="button" id="recCopy">Copy code</button><button class="btn primary" type="button" id="recDone">I've saved it</button></div></div>`;
+  el.onclick = e => {
+    if(e.target.closest('#recCopy')) copy(code, 'Recovery code copied');
+    if(e.target.closest('#recDone')){ hideOv(el); if(after) after(); }
+  };
+}
+function openForgot(){
+  const el = $('#review'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-fg-close></div>
+  <form class="modal" id="fgForm" role="dialog" aria-label="Reset password" novalidate>
+    <h3>Forgot your password?</h3>
+    <p class="hint">Enter your username and the recovery code you saved when you signed up (or later in Account settings). You will set a new password straight away.</p>
+    <p class="note" id="fgErr" role="alert" hidden></p>
+    <label>Username<input id="fg-user" autocapitalize="none" autocomplete="username" required></label>
+    <label>Recovery code<input id="fg-code" autocapitalize="characters" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
+    <label>New password <small>At least 8 characters</small><input id="fg-new" type="password" autocomplete="new-password" required></label>
+    <label>Confirm new password<input id="fg-conf" type="password" autocomplete="new-password" required></label>
+    <div class="cta-row"><button class="btn primary" type="submit">Reset password</button><button class="btn" type="button" data-fg-close>Cancel</button></div>
+    <p class="hint">No recovery code? <button type="button" class="linkbtn" id="fgSupport">Message support without logging in</button></p>
+    <div id="fgSupBox" hidden>
+      <label>Your name<input id="fg-sup-name" maxlength="80"></label>
+      <label>Phone or email we can reach<input id="fg-sup-contact" maxlength="254"></label>
+      <label>Message<textarea id="fg-sup-text" maxlength="2000" rows="3"></textarea></label>
+      <div class="cta-row"><button class="btn sm primary" type="button" id="fgSupSend">Send to support</button></div>
+    </div>
+  </form>`;
+  el.onclick = async e => {
+    if(e.target.closest('[data-fg-close]')) return hideOv(el);
+    if(e.target.closest('#fgSupport')){ $('#fgSupBox').hidden = false; return; }
+    if(e.target.closest('#fgSupSend')){
+      const contact = $('#fg-sup-contact').value.trim(), text = $('#fg-sup-text').value.trim();
+      if(contact.length < 3 || !text) return toast('Add a contact and a message first.');
+      try{ await submitSupportPublic({name:$('#fg-sup-name').value, contact, text}); hideOv(el); toast('Message sent. We will contact you.'); }
+      catch(_){ toast('Could not send. Check your connection and try again.'); }
+    }
+  };
+  $('#fgForm').onsubmit = async e => {
+    e.preventDefault();
+    const er = $('#fgErr'), show = m => { er.textContent = m; er.hidden = !m; };
+    show('');
+    if($('#fg-new').value !== $('#fg-conf').value){ show('The two passwords do not match.'); return; }
+    const un = $('#fg-user').value;
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    try{ await doResetPassword(un, $('#fg-code').value, $('#fg-new').value); hideOv(el); toast('Password reset. Log in with your new password.'); const lu = $('#l-user'); if(lu) lu.value = String(un).trim().toLowerCase(); }
+    catch(x){ show(x.message || 'Could not reset your password.'); btn.disabled = false; }
+  };
+}
+let CRV = null;
+function openRateCustomer(oid){
+  const o = S.orders.find(x => x.id === oid);
+  if(!o || !ME || !(o.runner && o.runner.uid === ME.username) || o.status !== 'done') return toast('You can rate the customer once the task is delivered.');
+  if(o.custReview) return toast('You already rated this customer.');
+  CRV = {oid, stars:0};
+  const el = $('#review'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-crv-close></div>
+  <form class="modal" id="rcForm" role="dialog" aria-label="Rate customer" novalidate>
+    <h3>Rate ${esc(o.name)}</h3>
+    <p class="hint">${esc(o.item)} · Other couriers see this average before accepting.</p>
+    <div class="stars" role="radiogroup" aria-label="Rating">${[1,2,3,4,5].map(n => `<button type="button" data-cstar="${n}" role="radio" aria-checked="false" aria-label="${n} star${n > 1 ? 's' : ''}">${ico('star')}</button>`).join('')}</div>
+    <p class="note" id="rcErr" role="alert" hidden>Pick a star rating first.</p>
+    <label>Comment <small>Optional</small><textarea id="rc-text" maxlength="300" placeholder="Paid fast, clear directions…"></textarea></label>
+    <div class="cta-row"><button class="btn primary" type="submit">Submit rating</button><button class="btn" type="button" data-crv-close>Not now</button></div>
+  </form>`;
+}
+function closeRateCustomer(){ CRV = null; const el = $('#review'); hideOv(el); }
+function openEditTask(oid){
+  const o = S.orders.find(x => x.id === oid);
+  if(!o || !ME || o.uid !== ME.username || o.status !== 'open') return toast('Only open tasks can be edited.');
+  const opts = Object.entries(SPOTS).map(([g, a]) => `<optgroup label="${esc(g)}">${a.map(x => `<option ${x === o.from ? 'selected' : ''}>${esc(x)}</option>`).join('')}</optgroup>`).join('');
+  const opts2 = `<option value="">None</option>` + Object.entries(SPOTS).map(([g, a]) => `<optgroup label="${esc(g)}">${a.map(x => `<option ${x === o.from2 ? 'selected' : ''}>${esc(x)}</option>`).join('')}</optgroup>`).join('');
+  const el = $('#review'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-ed-close></div>
+  <form class="modal" id="edForm" role="dialog" aria-label="Edit task" novalidate>
+    <h3>Edit task</h3>
+    <p class="hint">Only visible while the task is open. Changes apply straight away.</p>
+    <p class="note" id="edErr" role="alert" hidden></p>
+    <label>What do you need?<textarea id="ed-item" required maxlength="200">${esc(o.item)}</textarea></label>
+    <div class="grid2">
+      <label>Pick up from<select id="ed-from">${opts}</select></label>
+      <label>Deliver to<select id="ed-to">${HOSTELS.map(h => `<option ${h === o.to ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>
+      <label>Second stop<select id="ed-from2">${opts2}</select></label>
+      <label>Schedule for later <small>Optional</small><input id="ed-when" type="datetime-local" value="${esc(o.when ? String(o.when).slice(0, 16) : '')}"></label>
+      <label>Room or landmark <small>Optional</small><input id="ed-room" maxlength="50" value="${esc(o.room || '')}"></label>
+      <label>Delivery fee (₦)<input id="ed-fee" type="number" min="${BASE_FEE}" step="50" value="${o.fee}"></label>
+    </div>
+    <label>Note for the courier <small>Optional</small><input id="ed-notes" maxlength="1000" value="${esc(o.notes || '')}"></label>
+    <label class="check"><input type="checkbox" id="ed-inside" ${o.inside ? 'checked' : ''}><span>Deliver inside the hostel</span></label>
+    <label class="check"><input type="checkbox" id="ed-urgent" ${o.urgent ? 'checked' : ''}><span>This is urgent</span></label>
+    <div class="cta-row"><button class="btn primary" type="submit">Save changes</button><button class="btn" type="button" data-ed-close>Cancel</button></div>
+  </form>`;
+  el.onclick = e => { if(e.target.closest('[data-ed-close]')) hideOv(el); };
+  $('#edForm').onsubmit = async e => {
+    e.preventDefault();
+    const er = $('#edErr'), show = m => { er.textContent = m; er.hidden = !m; };
+    const item = $('#ed-item').value.trim(), fee = Math.round(+$('#ed-fee').value);
+    if(item.length < 3){ show('Tell us what you need so a courier knows what to fetch.'); return; }
+    if(!(fee >= BASE_FEE && fee <= 1000000)){ show('Enter a fee of at least ' + naira(BASE_FEE) + '.'); return; }
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    try{
+      await transactOrder(oid, c => {
+        if(c.status !== 'open' || c.uid !== ME.username) throw new Error('gone');
+        const n = {...c, item, from:$('#ed-from').value, from2:$('#ed-from2').value, to:$('#ed-to').value, room:$('#ed-room').value.trim(), notes:$('#ed-notes').value.trim(), inside:$('#ed-inside').checked, urgent:$('#ed-urgent').checked, when:$('#ed-when').value, fee, editedAt:Date.now()};
+        if(c.promoCode){ const p = (S.promoCodes || {})[c.promoCode]; n.promoDiscount = p ? Math.min(fee, Math.floor(fee * p.pct / 100)) : Math.min(fee, c.promoDiscount || 0); }
+        return n;
+      });
+      hideOv(el); toast('Task updated'); render();
+    }catch(_){ show('This task may have just been accepted. Refresh and try again.'); btn.disabled = false; }
+  };
+}
 $('#review').addEventListener('click', e => {
   if(e.target.closest('[data-rv-close]')) return closeReview();
   const b = e.target.closest('[data-star]'); if(!b || !RV) return;
@@ -933,11 +1080,26 @@ $('#review').addEventListener('submit', async e => {
   try{ await transactOrder(cur.id, c => ({...c, review:{stars:RV.stars, text:$('#rv-text').value.trim(), at:Date.now(), by:ME.username}})); try{ await bumpRatingStat(cur.runner && cur.runner.uid, cur.runner && cur.runner.name, RV.stars, cur.id); }catch(_){} closeReview(); toast('Thanks for your review'); }
   catch(_){ toast('Could not save your review. Try again.'); }
 });
+$('#review').addEventListener('click', e => {
+  if(e.target.closest('[data-crv-close]')) return closeRateCustomer();
+  const b = e.target.closest('[data-cstar]'); if(!b || !CRV) return;
+  CRV.stars = +b.dataset.cstar; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+  document.querySelectorAll('#review [data-cstar]').forEach(x => { const on = +x.dataset.cstar <= CRV.stars; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(+x.dataset.cstar === CRV.stars)); });
+  const er = $('#rcErr'); if(er) er.hidden = true;
+});
+$('#review').addEventListener('submit', async e => {
+  if(e.target.id !== 'rcForm' || !CRV) return;
+  e.preventDefault();
+  if(!CRV.stars){ $('#rcErr').hidden = false; return; }
+  const cur = S.orders.find(x => x.id === CRV.oid); if(!cur) return closeRateCustomer();
+  try{ await transactOrder(cur.id, c => ({...c, custReview:{stars:CRV.stars, text:$('#rc-text').value.trim(), at:Date.now(), by:ME.username}})); try{ await bumpCustomerRatingStat(cur.uid, cur.name, CRV.stars, cur.id); }catch(_){} closeRateCustomer(); toast('Thanks. Customer rated.'); }
+  catch(_){ toast('Could not save your rating. Try again.'); }
+});
 document.addEventListener('click', e => {
   const c = e.target.closest('[data-chat]'); if(c) return openChat(c.dataset.chat);
   const r = e.target.closest('[data-review]'); if(r) openReview(r.dataset.review);
 });
-document.addEventListener('keydown', e => { if(e.key === 'Escape' && RV) closeReview(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape'){ if(RV) closeReview(); if(CRV) closeRateCustomer(); } });
 function myActive(){
   if(!ME) return null;
   const mineO = sorted().filter(o => o.uid === ME.username || (o.runner && o.runner.uid === ME.username));
@@ -1093,6 +1255,8 @@ function histAct(t){
 function bindHelp(){
   const pre = sessionStorage.getItem('lazynile_sup_prefill');
   if(pre){ const ta = $('#sup-text'); if(ta) ta.value = pre; sessionStorage.removeItem('lazynile_sup_prefill'); }
+  const pf = $('#supPubForm');
+  if(pf) pf.onsubmit = async e => { e.preventDefault(); const contact = $('#sup-pub-contact').value.trim(), text = $('#sup-pub-text').value.trim(); if(contact.length < 3 || !text) return toast('Add a contact and a message first.'); try{ await submitSupportPublic({name:$('#sup-pub-name').value, contact, text}); pf.reset(); toast('Message sent. We will contact you.'); }catch(_){ toast('Could not send. Check your connection and try again.'); } };
   const f = $('#supForm'); if(!f) return;
   f.onsubmit = async e => { e.preventDefault(); const ta = $('#sup-text'); const v = ta.value.trim(); if(!v) return; try{ await submitSupport(v); ta.value = ''; toast('Message sent. Our reply will appear here.'); render(); }catch(_){ toast('Could not send. Check your connection and try again.'); } };
 }
@@ -1102,7 +1266,7 @@ function viewHelp(){
   <div class="panel"><h3>Need help?</h3><p>Missing order, wrong charge or a problem with a courier or customer? Use <b>Report a problem</b> on the order for issues with a specific task. For anything else, send us a message below \u2014 it goes straight to the NileDash admin dashboard and the reply appears here.</p>
     ${ME ? `<form id="supForm"><label>Your message<textarea id="sup-text" required maxlength="2000" rows="4" placeholder="Tell us what\u2019s happening \u2014 include the task and when it happened."></textarea></label><div class="cta-row"><button class="btn primary" type="submit">Send to NileDash</button></div></form>
     ${supRows ? `<h4 style="margin:14px 0 6px">Your messages</h4>${supRows}` : '<p class="hint">No messages yet.</p>'}
-    <p class="hint">Forgot your password? Send a message here from your account and we will help you reset it.</p>` : `<p><a class="btn primary" href="#login">Log in to message support</a></p>`}</div>
+    <p class="hint">Forgot your password? Send a message here from your account and we will help you reset it.</p>` : `<form id="supPubForm"><p class="hint">Not logged in? You can still reach us — leave a phone number or email we can reply to.</p><label>Your name<input id="sup-pub-name" maxlength="80"></label><label>Phone or email<input id="sup-pub-contact" maxlength="254" required></label><label>Your message<textarea id="sup-pub-text" required maxlength="2000" rows="4"></textarea></label><div class="cta-row"><button class="btn primary" type="submit">Send to NileDash</button></div><p class="hint">Forgot your password? If you saved a recovery code at sign-up, use <a href="#login">Forgot password</a> on the log in page to reset it yourself.</p></form>`}</div>
   <div class="panel"><h3>Terms of use</h3><ul class="plain"><li>NileDash connects students who need tasks with students who deliver them.</li><li>Delivery fees are agreed before the courier leaves. Couriers keep 60% and settle 40% with NileDash within ${SETTLE_DAYS} days of delivery.</li><li>An open request expires after ${EXPIRE_MS/60000} minutes if no courier accepts. The requester can repost it, optionally with ${naira(BUMP_FEE)} added.</li><li>Accepting a task is a commitment. Dropping it after accepting, or not showing up, is recorded as a cancellation or no-show and shown on the courier's profile. Repeat cases can lead to suspension.</li><li>A courier cannot drop an order after the item is bought. Use Report a problem instead.</li><li>Only female couriers who have been approved by NileDash can go inside female hostels. Everyone else delivers to the gate.</li><li>Couriers may be asked to verify their matric number or student ID. Providing false details can lead to suspension.</li><li>Do not request illegal or prohibited items. Accounts that abuse the service can be suspended.</li><li>NileDash handles refunds for missing orders after a report is reviewed.</li></ul></div>
   <div class="panel"><h3>Privacy</h3><ul class="plain"><li><b>What we keep:</b> your name, phone number, username, gender, order history and ratings. Couriers also give a matric number, an optional student ID photo and payout account details.</li><li><b>Phone numbers:</b> used so a courier and customer can reach each other. Your number is shown only to the other person on your order, and to NileDash admins. The Call and WhatsApp buttons open your phone's own apps. WhatsApp receives the number when you tap it.</li><li><b>Chat messages, photos and voice notes:</b> only you, the other person on the order and NileDash can see them. NileDash looks at an order's chat only when a report is made on it. Photos are shrunk and voice notes are recorded only while you hold the record button. Both are stored with the order so disputes can be settled.</li><li><b>Payment receipts:</b> a receipt photo you attach is stored with the order and shown to your courier.</li><li><b>Matric number, ID photo and gender:</b> seen by NileDash admins to verify couriers and to enforce the female hostel rule. They are not shown to other users, apart from a Verified badge.</li><li><b>Courier record:</b> ratings, cancellations and no-shows are visible to customers whose task you accept.</li><li><b>Payout account details:</b> shared only with the customer you are delivering to.</li><li><b>Saved favourites:</b> stored on your own device.</li><li>We do not sell your data. Ask support to delete your account or your chat history at any time.</li></ul></div></div></div>`;
 }

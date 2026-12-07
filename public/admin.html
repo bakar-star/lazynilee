@@ -83,10 +83,10 @@ function analytics(){
   const all = sorted(), done = all.filter(o => o.status === 'done');
   const gross = done.reduce((x, o) => x + o.fee, 0), lazy = done.reduce((x, o) => x + cutFor(o), 0);
   const settledAmt = done.filter(o => S.settled[o.id]).reduce((x, o) => x + cutFor(o), 0);
-  const days = Array.from({length:7}, (_, i) => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - (6 - i)); return d; });
+  const days = Array.from({length:14}, (_, i) => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - (13 - i)); return d; });
   const rev = days.map(d => { const a = d.getTime(), x = done.filter(o => { const t = o.doneAt || o.createdAt; return t >= a && t < a + dayMs; }); return {d, n:x.length, fees:x.reduce((y, o) => y + o.fee, 0)}; });
   const mx = Math.max(1, ...rev.map(r => r.fees));
-  const bars = rev.map(r => `<div class="bar-row wide"><span>${r.d.toLocaleDateString('en-NG', {weekday:'short', day:'numeric'})}</span><div class="bar-t"><i style="width:${r.fees ? Math.max(4, r.fees / mx * 100) : 0}%"></i></div><b>${naira(r.fees)}</b></div>`).join('');
+  const bars = rev.map(r => `<div class="bar-row wide"><span>${r.d.toLocaleDateString('en-NG', {weekday:'short', day:'numeric'})}</span><div class="bar-t"><i style="width:${r.fees ? Math.max(4, r.fees / mx * 100) : 0}%"></i></div><b>${naira(r.fees)} · ${r.n} done</b></div>`).join('');
   const byC = {}; done.forEach(o => { (byC[o.uid] ||= {name:o.name, n:0, spent:0}).n++; byC[o.uid].spent += o.fee; });
   const custs = Object.values(byC), repeat = custs.filter(c => c.n >= 2), everOrdered = new Set(all.map(o => o.uid)).size;
   const top = [...repeat].sort((a, b) => b.n - a.n).slice(0, 5).map(c => `<div class="price-row"><span>${esc(c.name)}</span><b>${c.n} orders · ${naira(c.spent)}</b></div>`).join('');
@@ -159,7 +159,7 @@ function dashCards(){
   return `<div class="stats">${card(today, 'Tasks today')}${card(openNow, 'Open now')}${card(couriers7, 'Active couriers \u00b7 7d')}${card(naira(owed), 'Unsettled fees')}${card(openReports, 'Open reports')}${card(pendVer, 'Pending verifications')}${card(openSup, 'Open support')}</div>`;
 }
 function supportPanel(){
-  const rows = supportList().map(t => `<div class="panel sup-item"><div><b>${esc(t.name)} <small class="muted">@${esc(t.uid)} \u00b7 ${ago(t.at)}</small></b> <span class="badge ${t.status === 'open' ? 'b-open' : t.status === 'replied' ? 'b-taken' : 'b-done'}">${esc(t.status)}</span><p>${esc(t.text)}</p>${t.reply ? `<div class="sup-reply"><b>Reply:</b> ${esc(t.reply)}</div>` : ''}</div><div class="actions" style="flex-wrap:wrap;gap:8px;align-items:flex-start">${t.status !== 'closed' ? `<button class="btn sm" data-supclose="${t.id}">Close</button>` : `<button class="btn sm" data-supreopen="${t.id}">Reopen</button>`}</div>${t.status !== 'closed' ? `<form data-sup-form="${t.id}" class="sup-reply-form"><input name="reply" required maxlength="2000" placeholder="Write a reply\u2026" aria-label="Reply to ${esc(t.name)}"><button class="btn sm primary" type="submit">Reply</button></form>` : ''}</div>`).join('');
+  const rows = supportList().map(t => `<div class="panel sup-item"><div><b>${esc(t.name)} <small class="muted">@${esc(t.uid || 'guest')}${t.contact ? ' · ' + esc(t.contact) : ''} · ${ago(t.at)}</small></b> <span class="badge ${t.status === 'open' ? 'b-open' : t.status === 'replied' ? 'b-taken' : 'b-done'}">${esc(t.status)}</span><p>${esc(t.text)}</p>${t.reply ? `<div class="sup-reply"><b>Reply:</b> ${esc(t.reply)}</div>` : ''}</div><div class="actions" style="flex-wrap:wrap;gap:8px;align-items:flex-start">${t.status !== 'closed' ? `<button class="btn sm" data-supclose="${t.id}">Close</button>` : `<button class="btn sm" data-supreopen="${t.id}">Reopen</button>`}</div>${t.status !== 'closed' ? `<form data-sup-form="${t.id}" class="sup-reply-form"><input name="reply" required maxlength="2000" placeholder="Write a reply\u2026" aria-label="Reply to ${esc(t.name)}"><button class="btn sm primary" type="submit">Reply</button></form>` : ''}</div>`).join('');
   return `<section class="admin-sec"><h2>Support messages</h2>${rows || '<div class="empty"><p>No support messages yet.</p></div>'}</section>`;
 }
 let taskQ = '';

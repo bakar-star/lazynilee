@@ -553,3 +553,8 @@ footer{max-width:1000px;margin-inline:auto;grid-template-columns:minmax(220px,1.
 .sup-reply-form input{flex:1;min-width:200px}
 
 .tcode{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.72rem;font-weight:700;background:var(--brand-soft);color:var(--brand);border-radius:6px;padding:1px 6px;vertical-align:middle;white-space:nowrap}
+
+.linkbtn{background:none;border:0;color:var(--brand);font:inherit;font-weight:700;cursor:pointer;padding:0;text-decoration:underline}
+.reccode{font-size:1.25rem;font-weight:800;letter-spacing:.06em;text-align:center;background:var(--surface2,#EEF3F5);border:2px dashed var(--brand);border-radius:12px;padding:14px;word-break:break-all}
+.want-row{display:flex;gap:8px;align-items:center;justify-content:space-between;background:var(--surface2,#EEF3F5);border-radius:10px;padding:8px 12px;font-size:.9rem;margin-top:8px}
+.wantyou{background:var(--brand);color:#fff;border-radius:999px;padding:1px 8px;font-size:.75rem;font-weight:800}
