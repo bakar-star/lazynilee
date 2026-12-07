@@ -112,11 +112,14 @@ async function setAnnounce(t){
 }
 async function initData(){
   try{
-    if(window.firebase && window.FIREBASE_CONFIG){
-      firebase.initializeApp(window.FIREBASE_CONFIG); db = firebase.firestore(); auth = firebase.auth();
+    const cfg = window.FIREBASE_CONFIG || window.SB_CONFIG;
+    if(window.firebase && cfg){
+      firebase.initializeApp(cfg); db = firebase.firestore(); auth = firebase.auth();
       try{ db.enablePersistence({synchronizeTabs:true}).catch(() => {}); }catch(_){}
+    } else if(window.firebase){
+      console.error('[LaZy Nile] Firebase SDK loaded but no config found: window.FIREBASE_CONFIG is undefined. Check firebase-config.js -- falling back to local-only mode.');
     }
-  }catch(e){ db = null; auth = null; }
+  }catch(e){ console.error('[LaZy Nile] Firebase init failed -- falling back to local-only mode:', e); db = null; auth = null; }
   if(!db){
     local.load(); S.ready = true;
     window.addEventListener('storage', () => { local.load(); notify(); chatSubs.forEach(f => f()); });
