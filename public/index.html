@@ -64,11 +64,7 @@ function afterRender(ch){
   if(SHARE_TASK){ const el = document.getElementById('task-' + SHARE_TASK); if(el){ el.scrollIntoView({block:'center'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2800); SHARE_TASK = null; } }
   const app = $('#app');
   if(ch){
-    app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 8)));
-    if(!matchMedia('(prefers-reduced-motion:reduce)').matches) app.querySelectorAll('[data-count]').forEach(el => {
-      const to = +el.dataset.count; if(!to) return; const t0 = performance.now();
-      const f = t => { const p = Math.min(1, (t - t0) / 900); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if(p < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
-    });
+    app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 3)));
   }
   if('IntersectionObserver' in window){
     const io = new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ e.target.classList.add('in'); REVEALED.add(e.target.classList[0]); io.unobserve(e.target); } }), {threshold:.3});
@@ -105,19 +101,15 @@ function routeNote(){
     .map(([sp, n]) => `<p class="note ok">${ico('route')}<span>You are heading to <b>${esc(sp)}</b>. ${n} more open order${n > 1 ? 's' : ''} there.</span> <button class="btn sm" type="button" data-spotgo="${esc(sp)}">See them</button></p>`).join('');
 }
 const profileNote = () => ME && !ME.gender ? `<a class="note alert-link" href="#account">${ico('user')}<span>Add your gender on your Account page. Without it you cannot see inside-hostel tasks. <b>Open account</b></span>${ico('chevron-right')}</a>` : '';
-function openProfile(uid){
-  const last = sorted().find(x => x.runner && x.runner.uid === uid), nm = last ? last.runner.name : uid;
-  const t = strikesOf(uid), r = ratingOf(uid), ver = !!(last && last.runner.verified);
-  const el = $('#review'); showOv(el);
-  el.innerHTML = `<div class="chat-back" data-ask-close></div><div class="modal" role="dialog" aria-label="Courier profile"><h3>${esc(nm)}</h3>
-    <div class="price-row"><span>Student verification</span><b>${ver ? 'Verified' : 'Not verified yet'}</b></div>
-    <div class="price-row"><span>Rating</span><b>${r.n ? ico('star','fill') + ' ' + r.avg.toFixed(1) + ' (' + r.n + ')' : 'New courier'}</b></div>
-    <div class="price-row"><span>Deliveries completed</span><b>${t.done}</b></div>
-    <div class="price-row"><span>Cancelled after accepting</span><b>${t.cancels}</b></div>
-    <div class="price-row"><span>No-shows</span><b>${t.noshows}</b></div>
-    <div class="cta-row"><button class="btn" data-ask-close>Close</button></div></div>`;
-  el.onclick = e => { if(e.target.closest('[data-ask-close]')) hideOv(el); };
+function openUserProfile(uid){
+  PROF_USER = uid;
+  if(CHAT.oid) closeChat(true, true);
+  if(DM.pairId) closeDM(true);
+  goPath('/profile/' + uid);
+  window.scrollTo(0, 0);
+  render();
 }
+const openProfile = uid => openUserProfile(uid);
 const payKey = () => 'lazynile_pay_' + (ME ? ME.username : 'x');
 const getPay = () => lsGet(payKey(), {});
 const setPay = v => lsSet(payKey(), {...getPay(), ...v});
@@ -268,6 +260,13 @@ document.addEventListener('change', async e => {
   try{ const d = await avatarFrom(e.target.files[0]); await patchUser(ME.username, {avatar:d}); await refreshMe(); renderAuth(); render(); toast('Photo updated'); }catch(_){ toast('Could not use that image. Try another.'); }
 });
 const VSTAT = {'':['Not submitted',''], pending:['Waiting for review','b-open'], verified:['Verified student','b-done'], rejected:['Rejected, resubmit','b-cancelled']};
+function receivedReviewsHTML(){
+  const cr = S.orders.filter(o => o.runner && o.runner.uid === ME.username && o.review).sort((a, b) => (b.review.at || 0) - (a.review.at || 0)).slice(0, 10);
+  const ur = S.orders.filter(o => o.uid === ME.username && o.custReview).sort((a, b) => (b.custReview.at || 0) - (a.custReview.at || 0)).slice(0, 10);
+  if(!cr.length && !ur.length) return '';
+  const row = (r, who) => `<div class="price-row"><span>${esc(who)}</span><b>${starsStr(r.stars)}${r.text ? ' “' + esc(r.text) + '”' : ''}</b></div>`;
+  return '<h3>Reviews I\'ve received</h3>' + cr.map(o => row(o.review, 'As courier: ' + o.item)).join('') + ur.map(o => row(o.custReview, 'As customer: ' + o.item)).join('');
+}
 function viewAccount(){
   const p = getPay(), t = strikesOf(ME.username), v = VSTAT[ME.vstatus] || VSTAT[''], g = ME.gender;
   const pay = {bank: ME.bank || p.bank || '', account: ME.account || p.account || '', accName: ME.accName || p.accName || ''};
@@ -288,7 +287,7 @@ function viewAccount(){
     ${ratingRow()}
     <div class="price-row"><span>As a customer</span><b>${custRatingOf(ME.username).n ? ico('star','fill') + ' ' + custRatingOf(ME.username).avg.toFixed(1) + ' from ' + custRatingOf(ME.username).n + ' deliveries' : 'Not rated yet'}</b></div>
     <div class="price-row"><span>Courier record</span><b>${t.done} delivered · ${t.cancels} cancelled · ${t.noshows} no-show${t.noshows === 1 ? '' : 's'}</b></div>
-    <div><button class="btn" id="logoutBtn2" type="button">Log out</button></div></div>
+    ${receivedReviewsHTML()}<div><button class="btn" id="logoutBtn2" type="button">Log out</button></div></div>
   <div class="panel"><h3>Female hostel clearance</h3>${fem}</div>
   <div class="panel"><h3>Courier verification</h3><div class="price-row"><span>Status</span><span class="badge ${v[1]}">${v[0]}</span></div>
     ${ME.vstatus === 'verified' ? '<p class="hint">Your matric number has been checked. Customers see a Verified badge next to your name.</p>' : `<form id="verForm" novalidate><p class="note" id="verErr" role="alert" hidden></p><p class="hint">An admin checks your matric number${REQUIRE_VERIFIED ? ' before you can accept tasks' : ''}. A photo of your student ID makes it faster.</p>
@@ -306,6 +305,7 @@ function viewAccount(){
     <div class="price-row"><span>Your referral link</span><b><span class="num">${esc(location.origin + location.pathname)}?ref=${esc(ME.username)}</span></b></div>
     <div class="price-row"><span>Referrals</span><b id="refCount">…</b></div>
     <div><button class="btn sm" type="button" id="copyRef">Copy invite link</button></div></div>
+  ${friendsPanelHTML()}
   <div class="panel danger"><h3>Your data and account</h3>
     <p class="hint">Download everything we hold about you: your profile, your orders, your posts and your chat messages.</p>
     <div><button class="btn sm" type="button" id="dlData">Download my data (JSON)</button></div>
@@ -495,6 +495,7 @@ function orderCard(o){
   let body = ''; const ex = isExpired(o);
   if(o.status === 'open'){
     if(ex && mine) body += `<div class="meta nudge"><span>${ico('timer')}No courier took this in ${EXPIRE_MS/60000} minutes. Repost it to put it back on the board.</span></div>`;
+    else if(!ex && mine && minsLeft(o) <= 10) body += `<div class="meta nudge danger"><span>${ico('timer')}Expires in ${minsLeft(o)} min! Bump now to keep it on the board.</span></div>`;
     else if(!ex && mine && waitedMs(o) >= BUMP_AFTER_MS) body += `<div class="meta nudge"><span>${ico('clock')}Still waiting after ${Math.round(waitedMs(o)/60000)} min. Adding ${naira(BUMP_FEE)} helps. Expires in ${minsLeft(o)} min.</span></div>`;
     else if(!ex && !mine && o.urgent && waitedMs(o) >= URGENT_NUDGE_MS) body += `<div class="meta nudge"><span>${ico('zap')}Urgent and still waiting ${Math.round(waitedMs(o)/60000)} min. The first courier to accept gets it.</span></div>`;
     if(!ex && !mine) body += `<div class="meta"><span>Expires in ${minsLeft(o)} min</span>${o.bumps ? `<span>Reposted ${o.bumps}x</span>` : ''}</div>`;
@@ -509,10 +510,11 @@ function orderCard(o){
     if((o.groupMembers || []).includes(ME.username)) body += `<div class="meta"><span>You are in this group. <button class="btn sm" type="button" data-leave="${esc(o.id)}">Leave group</button></span></div>`;
     if(o.promoCode) body += `<div class="meta"><span>${ico('gift')}Promo <b>${esc(o.promoCode)}</b> applied: −${naira(o.promoDiscount || 0)} off the fee</span></div>`;
   }
-  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(doneCountOf(o.runner.uid)))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${topRatedChip(o.runner.uid)}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
+  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(doneCountOf(o.runner.uid)))}</span><span>${ico('timer')} ETA ${esc(etaText(o))}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${topRatedChip(o.runner.uid)}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
   const live = o.status === 'taken' || o.status === 'bought';
   if(o.price) body += `<div class="meta"><span>Item price: <b class="num">${naira(o.price.amount)}</b>${o.price.confirmedAt ? ' · confirmed · total with fee <b class="num">' + naira(o.price.amount + o.fee - (o.promoDiscount || 0)) + '</b>' : ' · waiting for the customer to confirm in chat'}</span></div>`;
   if(mine && o.runner && contactOf(o).account && (live || o.status === 'done')) body += `<div class="meta pay"><span>Pay your courier: <b>${esc(contactOf(o).bank || '')} <span class="num">${esc(contactOf(o).account)}</span></b>${contactOf(o).accName ? ' · ' + esc(contactOf(o).accName) : ''}</span><button class="btn sm" data-copy-acct="${esc(contactOf(o).account)}">${ico('copy')}Copy account</button></div>`;
+  if(myRun && live) body += `<div class="meta"><span>${ico('timer')}Your ETA:</span>${[10, 20, 30, 45, 60].map(m => `<button class="btn sm${o.etaMins === m ? ' primary' : ''}" type="button" data-eta-set="${m}" data-eta-id="${o.id}">${m}m</button>`).join('')}<span class="hint">${esc(etaText(o))}</span></div>`;
   if(myRun && o.status === 'bought') body += `<div class="meta"><span>When you arrive, ask the customer for their 6-digit code to finish.</span></div>`;
   if(live && mine && myPin(o)) body += `<div class="pin-box">${ico('key-round')}<div><span>Handover code</span><b class="num">${esc(myPin(o))}</b></div><small>Give it to the courier only when you get your order.</small></div>`;
   if(live || o.status === 'done'){
@@ -523,7 +525,7 @@ function orderCard(o){
   if(o.status === 'done' && myRun) body += `<div class="meta"><span>You earned <b class="num">${naira(o.fee - cutFor(o))}</b></span><span>${cutFor(o) ? 'Settle <b class="num">' + naira(cutFor(o)) + '</b> with NileDash' : 'No settlement (promo)'}</span></div>`;
   let acts = `<button class="btn sm" data-copy="${o.id}">${ico('copy')}Copy for WhatsApp</button>`;
   if(o.status === 'open') acts += `<a class="btn sm" href="${waLink('', taskShareText(o))}" target="_blank" rel="noopener">${ico('share-2')}Share on WhatsApp</a>`;
-  if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : lsGet('lazynile_online_' + ME.username, true) === false ? '<span class="hint" style="align-self:center">Go online to accept</span>' : `<button class="btn primary sm" data-accept="${o.id}">${ico('check')}Accept this order</button>`) + acts + (mine ? (!ex ? `<button class="btn sm" data-edit="${o.id}">Edit</button>` : '') + `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
+  if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : !isOnline(ME.username) ? '<span class="hint" style="align-self:center">Go online to accept</span>' : `<button class="btn primary sm" data-accept="${o.id}">${ico('check')}Accept this order</button>`) + acts + (mine ? (!ex ? `<button class="btn sm" data-edit="${o.id}">Edit</button>` : '') + `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
   if(o.status === 'open' && mine){
     acts = (ex ? `<button class="btn primary sm" data-bump="${o.id}" data-add="${BUMP_FEE}">${ico('rotate-ccw')}Repost with +${naira(BUMP_FEE)}</button><button class="btn sm" data-bump="${o.id}" data-add="0">Repost, same fee</button>`
       : waitedMs(o) >= BUMP_AFTER_MS ? `<button class="btn primary sm" data-bump="${o.id}" data-add="${BUMP_FEE}">${ico('zap')}Bump +${naira(BUMP_FEE)}</button>` : '') + acts;
@@ -546,6 +548,7 @@ function orderCard(o){
   if(mine && o.status === 'done' && o.runner) acts += `<button class="btn sm" data-reqagain="${o.id}">${ico('user-check')}Request ${esc(o.runner.name.split(' ')[0])} again</button>`;
   (o.reports || []).filter(r => r.by === ME.username).forEach(r => { body += `<div class="meta"><span>Your report: <span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span>${r.reason ? ' \u00b7 ' + esc(r.reason) : ''}${r.refund ? ' · refunded ' + naira(r.refund) : ''}</span></div>`; });
   if(o.review) body += `<div class="meta"><span>Review: <b>${starsStr(o.review.stars)}</b>${o.review.text ? ' “' + esc(o.review.text) + '”' : ''}</span></div>`;
+  if(o.custReview) body += `<div class="meta"><span>Customer rating: <b>${starsStr(o.custReview.stars)}</b>${o.custReview.text ? ' “' + esc(o.custReview.text) + '”' : ''}</span></div>`;
   if(o.status === 'done' && mine && !o.review) acts = `<button class="btn dark sm" data-review="${o.id}">${ico('star')}Leave a review</button>` + acts;
   const form = acceptingId === o.id ? acceptForm(o, me) : '';
   return `<article id="task-${o.id}" class="order ${ex ? 'expired' : ''} ${o.urgent && o.status==='open' ? 'urgent' : ''} ${STP[o.id] !== undefined && STP[o.id] !== o.status ? 'changed' : ''}">
@@ -606,9 +609,9 @@ function viewList(kind){
     if(SPOT && list.length > 1){ const fees = list.reduce((a, o) => a + o.fee, 0), keep = list.reduce((a, o) => a + o.fee - (S.promo ? 0 : Math.round(o.fee * CUT)), 0); pre += `<p class="note ok">${ico('route')}${list.length} orders from ${esc(SPOT)}: ${naira(fees)} in fees, you keep ${naira(keep)}. Accept each one, then do the trip in one go.</p>`; }
   }
   if(kind === 'jobs') pre = profileNote() + settleNote() + routeNote() + `<div style="margin-bottom:12px"><a class="btn sm" href="#earnings">${ico('banknote')}Earnings and settlement</a></div>`;
-  const online = lsGet('lazynile_online_' + ME.username, true);
+  const online = isOnline(ME.username);
   const inner = !S.ready ? '<div class="empty">' + ico('loader-circle','spin') + '<p>Loading…</p></div>' : !list.length ? `<div class="empty"><span class="empty-ic">${ico('inbox')}</span><h3>${L.empty[0]}</h3><p>${L.empty[1]}</p>${L.empty[2] ? `<div class="cta-row">${L.empty[2]}</div>` : ''}</div>` : `<div class="orders">${list.map(orderCard).join('')}</div>`;
-  const bar = kind === 'board' ? `<div class="rstrip"><button class="sw ${online ? 'on' : ''}" type="button" role="switch" aria-checked="${online}" data-online="${online ? 0 : 1}"><i></i><span>${online ? 'Online' : 'Offline'}</span></button><span style="font-size:.85rem">${online ? 'You can accept tasks.' : 'Go online to accept tasks.'}</span></div>` : '';
+  const bar = kind === 'board' ? `<div class="rstrip"><button class="sw ${online ? 'on' : ''}" type="button" role="switch" aria-checked="${online}" data-online="${online ? 0 : 1}"><i></i><span>${online ? 'Online' : 'Offline'}</span></button><span style="font-size:.85rem">${online ? 'You can accept tasks.' : 'Go online to accept tasks.'}</span><span class="hint">${ico('users')}<b>${onlineCourierCount()}</b> couriers online now</span></div>` : '';
   return pageHead(L.eyebrow, L.title, L.lead) + `${S.timeout ? '<p class="note">Having trouble reaching the live data. What you see may be out of date.</p>' : ''}${S.mode==='local' ? '<p class="hint" style="margin-bottom:10px">Demo mode: orders are saved in this browser only. Use a second account to test the other role.</p>' : ''}${bar}${pre}
     ${L.tabs.length > 1 ? `<div class="toolbar">${L.tabs.map(([k,l,f]) => `<button class="pill-btn" data-filter="${k}" aria-pressed="${cur[0]===k}">${l} (${all.filter(f).length})</button>`).join('')}</div>` : ''}${inner}`;
 }
@@ -616,7 +619,7 @@ function runnerPanel(online){
   const mineDone = S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === ME.username);
   const day = Date.now() - 864e5, wk = Date.now() - 6048e5, earn = a => a.reduce((s,o) => s + o.fee - cutFor(o), 0);
   const owed = mineDone.filter(o => !S.settled[o.id]).reduce((s,o) => s + cutFor(o), 0);
-  const lb = {}; Object.entries(db ? S.stats : lsGet('lazynile_stats', {})).forEach(([k, st]) => { if(st.done) lb[k] = {name:st.name || k, n:st.done, s:st.ratingSum || 0, r:st.ratingCount || 0}; });
+  const lb = {}; Object.entries(db ? S.stats : lsGet('lazynile_stats', {})).forEach(([k, st]) => { const wn = st.weekKey === weekKey(Date.now()) ? (st.weekDone || 0) : 0; if(wn) lb[k] = {name:st.name || k, n:wn, s:st.ratingSum || 0, r:st.ratingCount || 0}; });
   const top = Object.entries(lb).sort((a,b) => b[1].n - a[1].n).slice(0,5).map(([k,v],i) => `<div class="price-row"><span>${i+1}. ${esc(v.name)}</span><b>${v.n} deliveries${v.r ? ' · ' + ico('star','fill') + ' ' + (v.s/v.r).toFixed(1) : ''}</b></div>`).join('');
   return `<div class="rstrip"><button class="sw ${online ? 'on' : ''}" type="button" role="switch" aria-checked="${online}" data-online="${online ? 0 : 1}"><i></i><span>${online ? 'Online' : 'Offline'}</span></button>
     ${mineDone.length ? `<div><b>${naira(earn(mineDone.filter(o => (o.doneAt||0) > day)))}</b><span>Today</span></div><div><b>${naira(earn(mineDone.filter(o => (o.doneAt||0) > wk)))}</b><span>This week</span></div><div><b>${naira(owed)}</b><span>You owe</span></div>` : '<span style="font-size:.85rem">Accept an order to start earning 60% of every fee.</span>'}</div>
@@ -679,8 +682,9 @@ function bindBoard(){
         catch(_){ toast('Could not update'); }
       });
     }
-    if(t.dataset.online !== undefined){ lsSet('lazynile_online_' + ME.username, t.dataset.online === '1'); if(t.classList.contains('sw')){ t.classList.toggle('on'); return setTimeout(render, 260); } return render(); }
+    if(t.dataset.online !== undefined){ setOnline(t.dataset.online === '1'); if(t.classList.contains('sw')){ t.classList.toggle('on'); return setTimeout(render, 260); } return render(); }
     const upd = async (id, fn, msg) => { try{ const n = await transactOrder(id, fn); if(msg) toast(msg); return n; }catch(_){ toast('Could not update'); return null; } };
+    if(t.dataset.etaSet){ const m = +t.dataset.etaSet; await upd(t.dataset.etaId, c => { if(!c.runner || c.runner.uid !== ME.username || (c.status !== 'taken' && c.status !== 'bought')) throw new Error('gone'); return {...c, etaMins:m, etaAt:Date.now()}; }, 'ETA updated. The customer can see it on the order.'); return render(); }
     if(t.dataset.bought){ const po = get(t.dataset.bought); if(REQUIRE_PRICE_CONFIRM && !(po && po.price && po.price.confirmedAt)) return toast('Send the item price in chat and wait for the customer to confirm it first.'); const bn = await upd(t.dataset.bought, c => { if(c.status !== 'taken') throw new Error('gone'); if(REQUIRE_PRICE_CONFIRM && !(c.price && c.price.confirmedAt)) throw new Error('price'); return {...c, status:'bought', boughtAt:Date.now()}; }, 'Marked as bought'); return bn ? sysMsg(t.dataset.bought, 'Item bought. Courier is on the way to you.') : null; }
     if(t.dataset.paid){ const id = t.dataset.paid, el = $('#review'); showOv(el);
       el.innerHTML = `<div class="chat-back" data-ask-close></div><form class="modal" id="payForm"><h3>I've paid</h3><p class="hint">Optional: attach a photo of your transfer receipt.</p><input type="file" id="pay-f" accept="image/*"><div class="cta-row"><button class="btn primary" type="submit">Confirm payment</button><button class="btn" type="button" data-ask-close>Cancel</button></div></form>`;
@@ -744,7 +748,8 @@ function bindBoard(){
       runner.verified = fresh.vstatus === 'verified';
       if(!privateOf(ME.username).matric && !fresh.matric && d.matric){ await setPrivate({matric:d.matric.trim().toUpperCase()}); if(!fresh.vstatus) await patchUser(ME.username, {vstatus:'pending'}); refreshMe(); }
       const pin = String(100000 + Math.floor(Math.random()*900000));
-      const r = await claimOrder(id, c => ({...c, status:'taken', takenAt:Date.now(), firstTakenAt:c.firstTakenAt || Date.now(), runner}));
+      const etaMins0 = {'10-20 mins':20, '25-35 mins':35, '40-60 mins':60}[d.eta] || 35;
+      const r = await claimOrder(id, c => ({...c, status:'taken', takenAt:Date.now(), firstTakenAt:c.firstTakenAt || Date.now(), runner, etaMins:etaMins0, etaAt:Date.now()}));
       if(!r.ok){ acceptingId = null; editPay = false; toast('Another courier got this one first.'); return render(); }
       const o = r.order;
       const cdata = {courierUid:ME.username, courierName:d.name, courierPhone:d.phone, bank:d.bank || '', account:d.account || '', accName:d.accName || '', pin};
@@ -755,6 +760,7 @@ function bindBoard(){
     }catch(_){ toast('Could not accept. Try again.'); sb.disabled = false; sb.textContent = 'Accept and get message'; }
   };
 }
+let DM = {pairId:null, other:null, name:'', unsub:null};
 const CHAT = {oid:null, unsub:null, rec:null, stream:null, chunks:[], timer:null, t0:0, cancelled:false, shown:new Set()};
 const I_MIC = ico('mic');
 const fmtSec = s => Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
@@ -913,11 +919,13 @@ $('#chat').addEventListener('click', e => {
   if(e.target.closest('#cm-stop')){ CHAT.cancelled = false; if(CHAT.rec && CHAT.rec.state !== 'inactive') CHAT.rec.stop(); return; }
 });
 $('#chat').addEventListener('submit', async e => {
+  if(e.target.id !== 'cm-form') return;
   e.preventDefault();
-  const i = $('#cm-text'), text = i.value.trim(); if(!text) return;
+  const i = $('#cm-text'); if(!i) return;
+  const text = i.value.trim(); if(!text) return;
   i.value = ''; if(!(await sendMsg({type:'text', text}))) i.value = text;
 });
-document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ const lb = $('.lightbox'); lb ? lb.remove() : closeChat(true); } });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ const lb = $('.lightbox'); lb ? lb.remove() : closeChat(true); } else if(e.key === 'Escape' && DM.pairId) closeDM(); });
 const custChip = uid => { const r = custRatingOf(uid); return r.n ? `<span>${ico('star','fill')}<b>${r.avg.toFixed(1)}</b> as customer (${r.n})</span>` : ''; };
 const starsStr = n => '<span class="stars-s">' + [0,1,2,3,4].map(i => ico('star', i < n ? 'fill' : '')).join('') + '</span>';
 function ratingOf(uid){
@@ -1126,7 +1134,7 @@ function heroPreview(){
   const mine = o.uid === ME.username, st = o.status, t = ts => ts ? clock(ts) : '';
   const steps = [
     ['on','Request posted','',t(o.createdAt)],
-    st === 'open' ? (isExpired(o) ? ['now','Expired: no courier took it','Repost it from My orders',''] : !isDue(o) ? ['','Scheduled for ' + new Date(o.when).toLocaleString('en-NG',{weekday:'short',hour:'numeric',minute:'2-digit'}),'Couriers can take it closer to the time',''] : ['now','Waiting for a courier','Couriers are being notified','']) : ['on','Accepted by ' + esc(o.runner.name),'ETA ' + esc(o.runner.eta), t(o.takenAt)],
+    st === 'open' ? (isExpired(o) ? ['now','Expired: no courier took it','Repost it from My orders',''] : !isDue(o) ? ['','Scheduled for ' + new Date(o.when).toLocaleString('en-NG',{weekday:'short',hour:'numeric',minute:'2-digit'}),'Couriers can take it closer to the time',''] : ['now','Waiting for a courier','Couriers are being notified','']) : ['on','Accepted by ' + esc(o.runner.name),'ETA ' + esc(etaText(o)), t(o.takenAt)],
     st === 'open' ? ['','Picking up and delivering','',''] : st === 'taken' ? ['now','Picking up your item','','Now'] : st === 'bought' ? ['now','Item bought, on the way to you','','Now'] : ['on','Picked up','',''],
     st === 'done' ? ['on','Delivered', o.review ? 'Reviewed ' + starsStr(o.review.stars) : (mine ? 'Leave a review' : ''), t(o.doneAt)] : ['','Delivered','','']
   ];
@@ -1143,16 +1151,127 @@ function heroPreview(){
       <div class="actions" style="display:grid;gap:8px">${acts.join('')}</div>
     </aside>`;
 }
+function nameOfUser(uid){
+  const st = statsOf(uid); if(st && st.name) return st.name;
+  const o = S.orders.find(x => x.runner && x.runner.uid === uid); if(o) return o.runner.name;
+  const o2 = S.orders.find(x => x.uid === uid); if(o2) return o2.name;
+  const p = S.posts.find(x => x.uid === uid); if(p) return p.name;
+  const th = dmThreads()[pairIdOf(ME.username, uid)]; if(th && th.names && th.names[uid]) return th.names[uid];
+  return uid;
+}
+async function likePost(id, btn){
+  const p = S.posts.find(x => x.id === id); if(!p) return;
+  const liked = (p.likes || []).includes(ME.username);
+  if(btn && !liked) btn.classList.add('pop');
+  try{ await transactPost(id, c => { const l = c.likes || []; return {...c, likes: liked ? l.filter(u => u !== ME.username) : [...l, ME.username]}; }); }
+  catch(_){ toast('Could not update. Try again.'); }
+  render();
+}
+async function socialAct(kind, uid, msg){
+  try{
+    if(kind === 'send'){ await sendFriendRequest(uid, nameOfUser(uid)); toast('Friend request sent'); }
+    else if(kind === 'accept'){ await acceptFriend(uid); toast('You are now friends'); }
+    else { await removeFriendship(uid); toast(msg || 'Done'); }
+  }catch(_){ toast('Could not update. Try again.'); }
+  render();
+}
+function friendsPanelHTML(){
+  const fs = myFriendships();
+  if(!fs.length) return `<div class="panel"><h3>Friends</h3><p class="hint">Visit someone's profile and tap Add friend. Once you're friends, you can message each other directly.</p></div>`;
+  const incoming = fs.filter(f => f.to === ME.username && f.status === 'pending');
+  const sent = fs.filter(f => f.from === ME.username && f.status === 'pending');
+  const friends = fs.filter(f => f.status === 'accepted');
+  const row = (nm, u, acts) => `<div class="f-row"><span><button type="button" class="linkbtn" data-prof="${esc(u)}">${esc(nm)}</button> <small class="muted">@${esc(u)}</small></span><span>${acts}</span></div>`;
+  return `<div class="panel"><h3>Friends</h3>`
+    + incoming.map(f => row(f.fromName, f.from, `<button class="btn sm primary" type="button" data-faccept="${esc(f.from)}">Accept</button> <button class="btn sm" type="button" data-fdecline="${esc(f.from)}">Decline</button>`)).join('')
+    + sent.map(f => row(f.toName, f.to, `<span class="hint">Request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(f.to)}">Cancel</button>`)).join('')
+    + friends.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName; return row(nm, o, `<button class="btn sm" type="button" data-dm="${esc(o)}" data-dmname="${esc(nm)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(o)}">Remove</button>`); }).join('')
+    + (!friends.length ? '<p class="hint">No friends yet. Accept a request above, or send one from a profile.</p>' : '')
+    + `</div>`;
+}
+function dmListHTML(){
+  const fr = myFriendships().filter(f => f.status === 'accepted');
+  if(!fr.length) return '';
+  const ths = dmThreads();
+  const rows = fr.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName, th = ths[pairIdOf(ME.username, o)]; return {o, nm, th}; })
+    .sort((a, b) => ((b.th && b.th.lastAt) || 0) - ((a.th && a.th.lastAt) || 0));
+  return `<h2 style="font-size:1.1rem;margin:18px 0 10px">Friends</h2><div class="orders">${rows.map(({o, nm, th}) => `<article class="order dm-row" data-dm="${esc(o)}" data-dmname="${esc(nm)}" tabindex="0"><div class="o-top"><div class="o-item">${esc(nm)}${th && dmUnread(th) ? ' <span class="dot-u"></span>' : ''}</div><span class="hint">${th && th.lastAt ? ago(th.lastAt) : 'Say hello'}</span></div><div class="meta"><span>${th && th.lastText ? esc(th.lastText) : 'Tap to start chatting'}</span></div></article>`).join('')}</div>`;
+}
+function openDM(other, name){
+  if(!ME || other === ME.username) return;
+  if(CHAT.oid) closeChat(true, true);
+  closeDM(true);
+  const pairId = pairIdOf(ME.username, other);
+  DM = {pairId, other, name: name || nameOfUser(other), unsub:null};
+  const el = $('#chat'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-dm-close></div>
+  <section class="chat" role="dialog" aria-label="Chat with ${esc(DM.name)}">
+    <div class="chat-h">${avHTML(DM.name, '')}<div><b>${esc(DM.name)}</b><small>@${esc(other)}${isOnline(other) ? ' · Online now' : ''}</small></div><button class="icon-btn" type="button" data-dm-close aria-label="Close chat">${ico('x')}</button></div>
+    <div class="chat-list" id="dm-list"><p class="chat-empty">Say hello to ${esc(DM.name.split(' ')[0])}.</p></div>
+    <form class="chat-in" id="dm-form" autocomplete="off"><input id="dm-text" placeholder="Message" aria-label="Message" maxlength="2000"><button class="icon-btn send" type="submit" aria-label="Send message">${ico('send')}</button></form>
+  </section>`;
+  el.onclick = e => { if(e.target.closest('[data-dm-close]')) closeDM(); };
+  $('#dm-form').onsubmit = async e => { e.preventDefault(); const v = $('#dm-text').value.trim(); if(!v) return; $('#dm-text').value = ''; try{ await dmSend(other, DM.name, v); }catch(_){ toast('Could not send. Try again.'); } };
+  DM.unsub = dmWatch(pairId, ms => renderDMs(ms));
+  dmMarkRead(pairId);
+}
+function renderDMs(ms){
+  const list = $('#dm-list'); if(!list || !DM.pairId) return;
+  list.innerHTML = ms.length ? ms.map(m => `<div class="cm${m.uid === ME.username ? ' me' : ''}">${esc(m.text)}</div>`).join('') : `<p class="chat-empty">Say hello to ${esc(DM.name.split(' ')[0])}.</p>`;
+  list.scrollTop = list.scrollHeight;
+}
+function closeDM(silent){
+  if(DM.unsub){ try{ DM.unsub(); }catch(_){} DM.unsub = null; }
+  const el = $('#chat');
+  if(el && DM.pairId && !silent) hideOv(el);
+  if(el && DM.pairId) el.innerHTML = '';
+  DM.pairId = null;
+}
+function viewProfile(){
+  const uid = (pathSegs()[1] || PROF_USER || '').toLowerCase();
+  if(!uid) return pageHead('Profile', 'Who are you looking for?', '') + `<div class="panel"><p class="hint">Open a profile from a post, an order, or your friends list.</p></div>`;
+  if(uid === ME.username) return `<div class="panel"><h3>${esc(ME.name)}</h3><p class="hint">@${esc(ME.username)} · this is you. Manage your details in account settings.</p><div class="cta-row"><a class="btn sm" href="#account">Edit profile</a></div></div>` + friendsPanelHTML();
+  const st = statsOf(uid), fs = myFriendships().find(f => f.members.includes(uid));
+  const name = (st && st.name) || (fs ? (fs.from === uid ? fs.fromName : fs.toName) : nameOfUser(uid));
+  const oRun = S.orders.find(o => o.runner && o.runner.uid === uid), oCust = S.orders.find(o => o.uid === uid);
+  const av = (oRun && oRun.runner.av) || (oCust && oCust.av) || '';
+  const pres = presenceOf(uid), isRunner = pres ? pres.role === 'runner' : !!oRun;
+  const rating = isRunner ? ratingOf(uid) : custRatingOf(uid);
+  const done = doneCountOf(uid);
+  const revs = (isRunner ? S.orders.filter(o => o.runner && o.runner.uid === uid && o.review && o.review.text) : S.orders.filter(o => o.uid === uid && o.custReview && o.custReview.text)).slice(0, 5);
+  const posts = S.posts.filter(p => p.uid === uid).slice(0, 5);
+  const state = friendState(uid);
+  const acts = state === 'friends' ? `<button class="btn primary sm" type="button" data-dm="${esc(uid)}" data-dmname="${esc(name)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(uid)}">Remove friend</button>`
+    : state === 'sent' ? `<span class="hint">Friend request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(uid)}">Cancel</button>`
+    : state === 'received' ? `<button class="btn primary sm" type="button" data-faccept="${esc(uid)}">Accept friend</button> <button class="btn sm" type="button" data-fdecline="${esc(uid)}">Decline</button>`
+    : `<button class="btn primary sm" type="button" data-fadd="${esc(uid)}">${ico('user-check')}Add friend</button>`;
+  return `<div class="prof-hero panel">${avHTML(name, av, 'lg')}<div><h2 style="margin:0">${esc(name)}</h2><p class="muted">@${esc(uid)}${pres && isOnline(uid) ? ' <span class="on-dot"></span>Online now' : ''}</p>
+    <div class="meta" style="margin-top:6px"><span class="badge ${isRunner ? 'b-taken' : 'b-open'}">${isRunner ? 'Courier' : 'Customer'}</span>${oRun && oRun.runner.verified ? `<span class="vchip">${ico('user-check')}Verified student</span>` : ''}${isRunner && badgeOf(done) ? `<span class="cbadge">${badgeOf(done)}</span>` : ''}</div></div></div>
+  <div class="panel">
+    <div class="price-row"><span>${isRunner ? 'Courier rating' : 'Customer rating'}</span><b>${rating.n ? ico('star', 'fill') + ' ' + rating.avg.toFixed(1) + ' (' + rating.n + ' reviews)' : 'No ratings yet'}</b></div>
+    ${isRunner ? `<div class="price-row"><span>Deliveries completed</span><b>${done}</b></div>` : ''}
+    <div class="cta-row" style="margin-top:10px">${acts}</div>
+  </div>
+  ${revs.length ? `<div class="panel"><h3>Recent reviews</h3>${revs.map(o => { const r = isRunner ? o.review : o.custReview; return `<div class="price-row"><span>${starsStr(r.stars)}</span><b>“${esc(r.text)}”</b></div>`; }).join('')}</div>` : ''}
+  ${posts.length ? `<h2 style="font-size:1.1rem;margin:18px 0 10px">Posts</h2><div class="posts">${posts.map(postCard).join('')}</div>` : ''}`;
+}
+function bindProfile(){
+  const app = $('#app');
+  app.onclick = e => {
+    const t = e.target.closest('[data-toggle]'); if(t){ const id = t.dataset.toggle; OPENR.has(id) ? OPENR.delete(id) : OPENR.add(id); return render(); }
+    const d = e.target.closest('[data-delpost]'); if(d) confirmBox('Delete this post?', 'This cannot be undone.', 'Yes, delete', async () => { try{ await delPost(d.dataset.delpost); toast('Post deleted'); render(); }catch(_){ toast('Could not delete. Try again.'); } });
+  };
+}
 function viewChats(){
   const list = sorted().filter(canChat);
   const body = list.length ? `<div class="orders">${list.map(o => { const peer = o.uid === ME.username ? o.runner.name : o.name;
     return `<article class="order"><div class="o-top"><div class="o-item">${esc(peer)}</div>${bdg(o.status)}</div><div class="meta"><span>${esc(o.item)}</span><span>${esc(o.from)} → ${esc(o.to)}</span></div><div class="actions"><button class="btn primary sm" data-chat="${o.id}">Open chat${unread(o.id) ? ' <span class="dot-u"></span>' : ''}</button></div></article>`; }).join('')}</div>`
     : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No conversations yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Courier board</a></div></div>`;
-  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + body;
+  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + dmListHTML() + body;
 }
 function viewDash(){ return MODE() === 'runner' ? viewDashRunner() : viewDashReq(); }
 function viewDashRunner(){
-  const online = lsGet('lazynile_online_' + ME.username, true), open = openForRunners().length;
+  const online = isOnline(ME.username), open = openForRunners().length;
   const active = sorted().filter(o => o.runner && o.runner.uid === ME.username && (o.status === 'taken' || o.status === 'bought'));
   return pageHead('Courier dashboard', esc(greeting()), online ? 'You are online. Pick up a task and earn.' : 'You are offline. Go online to accept tasks.') + (unreadCount() ? `<a class="note alert-link" href="#chats">${ico('message-circle')}<span>${unreadCount()} chat${unreadCount() > 1 ? 's' : ''} with new messages. <b>Open chats</b></span>${ico('chevron-right')}</a>` : '') + profileNote() + settleNote() + routeNote() + runnerPanel(online) + `
   <div class="qa"><a class="qa-c primary" href="#board"><i class="qa-ic">${ico('list-checks')}</i><b>Browse tasks</b><span>${open} open right now</span></a><a class="qa-c" href="#jobs"><i class="qa-ic">${ico('briefcase')}</i><b>My tasks</b><span>${active.length} active</span></a><a class="qa-c" href="#earnings"><i class="qa-ic">${ico('banknote')}</i><b>Earnings</b><span>History and settlement</span></a></div>
@@ -1181,10 +1300,10 @@ const OPENR = new Set(); let POSTKIND = 'post';
 const PH = {post:'Share something with campus…', question:'Ask something, e.g. Is the print shop open today?'};
 function postCard(p){
   const rs = p.replies || [], open = OPENR.has(p.id), q = p.kind === 'question';
-  const replies = open ? `<div class="replies">${rs.map(r => `<div class="reply"><span class="av">${esc(initials(r.name))}</span><div><b>${esc(r.name)}</b> <small>${ago(r.at)}</small><p>${esc(r.text)}</p></div></div>`).join('')}<form class="reply-form" data-keep data-reply="${p.id}"><input maxlength="300" placeholder="${q ? 'Write an answer' : 'Write a reply'}" aria-label="Reply" required><button class="icon-btn send" type="submit" aria-label="Send reply">${ico('send')}</button></form></div>` : '';
-  return `<article class="post"><div class="post-h"><span class="av">${esc(initials(p.name))}</span><div><b>${esc(p.name)}</b><small>${ago(p.createdAt)}</small></div><span class="tagk ${q ? 'q' : ''}">${ico(q ? 'circle-help' : 'megaphone')}${q ? 'Question' : 'Post'}</span>${p.uid === ME.username ? `<button class="icon-btn sm" data-delpost="${p.id}" aria-label="Delete post">${ico('trash-2')}</button>` : ''}</div>
+  const replies = open ? `<div class="replies">${rs.map(r => `<div class="reply"><span class="av">${esc(initials(r.name))}</span><div><b><button type="button" class="linkbtn" data-prof="${esc(r.uid)}">${esc(r.name)}</button></b> <small>${ago(r.at)}</small><p>${esc(r.text)}</p></div></div>`).join('')}<form class="reply-form" data-keep data-reply="${p.id}"><input maxlength="300" placeholder="${q ? 'Write an answer' : 'Write a reply'}" aria-label="Reply" required><button class="icon-btn send" type="submit" aria-label="Send reply">${ico('send')}</button></form></div>` : '';
+  return `<article class="post"><div class="post-h"><span class="av">${esc(initials(p.name))}</span><div><b><button type="button" class="linkbtn" data-prof="${esc(p.uid)}">${esc(p.name)}</button></b><small>${ago(p.createdAt)}</small></div><span class="tagk ${q ? 'q' : ''}">${ico(q ? 'circle-help' : 'megaphone')}${q ? 'Question' : 'Post'}</span>${p.uid === ME.username ? `<button class="icon-btn sm" data-delpost="${p.id}" aria-label="Delete post">${ico('trash-2')}</button>` : ''}</div>
     <p class="post-t">${esc(p.text)}</p>
-    <div><button class="btn sm" data-toggle="${p.id}" aria-expanded="${open}">${ico('message-circle')}${rs.length ? rs.length + (rs.length > 1 ? (q ? ' answers' : ' replies') : (q ? ' answer' : ' reply')) : (q ? 'Answer' : 'Reply')}</button></div>${replies}</article>`;
+    <div><button class="btn sm like-btn${(p.likes || []).includes(ME.username) ? ' liked' : ''}" type="button" data-like="${p.id}" aria-label="Like this post">${ico('heart')}${(p.likes || []).length ? ' ' + p.likes.length : ''}</button> <button class="btn sm" data-toggle="${p.id}" aria-expanded="${open}">${ico('message-circle')}${rs.length ? rs.length + (rs.length > 1 ? (q ? ' answers' : ' replies') : (q ? ' answer' : ' reply')) : (q ? 'Answer' : 'Reply')}</button></div>${replies}</article>`;
 }
 function viewFeed(){
   const list = [...S.posts].sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
@@ -1301,15 +1420,16 @@ function updateTabbar(){
   const el = $('#tabbar'), mk = fx => items.map(([k,hh,l]) => { const on = cur === k, uc = unreadCount(); return `<a href="${hh}" ${on ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti${fx && on && TABP !== cur ? ' pop' : ''}">${TI[k] || TI.board}${k === 'board' && n ? `<em class="${fx ? bumpCls('tb', n) : ''}">${n}</em>` : ''}${k === 'chats' && uc ? `<em class="${fx ? bumpCls('tc', uc) : ''}">${uc}</em>` : ''}</span>${l}</a>`; }).join('');
   const sig = mk(false); if(el._sig === sig) return; el._sig = sig; el.style.setProperty('--n', items.length); el.innerHTML = mk(true); TABP = cur;
 }
-const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
+const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], profile:[viewProfile,bindProfile], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
 function route(){ const s = pathSegs()[0]; return views[s] ? s : 'home'; }
 const SECTIONS = ['how','services','pricing','faq'];
 let pendingChat = null;
+let PROF_USER = '';
 (function(){
   try{
     const pq = new URLSearchParams(location.search).get('p');
     if(pq && pq.charAt(0) === '/') history.replaceState({}, '', BASE + pq);
-    else { const h = location.hash.slice(1); if(h && !SECTIONS.includes(h) && views[h]) history.replaceState({}, '', BASE + '/' + h); }
+    else { const h = location.hash.slice(1); if(h && !SECTIONS.includes(h) && (views[h] || h.indexOf('profile/') === 0)){ if(h.indexOf('profile/') === 0) PROF_USER = h.slice(8); history.replaceState({}, '', BASE + '/' + h); } }
   }catch(_){}
   const segs = pathSegs();
   if(segs[0] === 'chat' && segs[1]) pendingChat = segs[1];
@@ -1324,6 +1444,15 @@ window.addEventListener('popstate', () => {
 });
 subs.add(() => { if(pendingChat && ME && CHAT.oid !== pendingChat){ const o = S.orders.find(x => x.id === pendingChat); if(o && canChat(o)) openChat(pendingChat, true); else if(o) pendingChat = null; } });
 function updateCount(){ const uc = unreadCount(), ue = $('#unreadCount'); if(ue){ ue.hidden = !uc; ue.textContent = uc; bumpEl(ue, 'nu', uc); } const n = openForRunners().length, c = $('#openCount'); if(c){ c.hidden = !n; c.textContent = n; bumpEl(c, 'no', n); } const nn = ME ? unreadNotifs(deriveNotifs(ME, S.orders, S.settled)).length : 0, nc = $('#notifCount'); if(nc){ nc.hidden = !nn; nc.textContent = nn; bumpEl(nc, 'nn', nn); } updateTabbar(); }
+const EXP_SENT = new Set();
+function expiryReminders(){
+  if(!ME || !S.ready) return;
+  S.orders.forEach(o => {
+    if(o.uid !== ME.username || o.status !== 'open' || isExpired(o)) return;
+    const k = o.id + ':' + waitStart(o), ml = minsLeft(o);
+    if(ml <= 10 && !EXP_SENT.has(k)){ EXP_SENT.add(k); toast('"' + o.item + '" expires in ' + ml + ' minute' + (ml === 1 ? '' : 's') + ' \u2014 bump it to keep it on the board.'); }
+  });
+}
 function render(){
   if(location.hash === '#history'){ location.replace('#orders'); return; }
   const r = route(), app = $('#app');
@@ -1336,9 +1465,9 @@ function render(){
   renderNav();
   $('#logoLink').href = ME ? '#feed' : '#home';
   markNav();
-  updateCount();
+  updateCount(); expiryReminders();
   app.onclick = app.onsubmit = null;
-  const changed = r !== LASTR; LASTR = r; if(changed && ME) refreshMe(); app.classList.remove('enter'); void app.offsetWidth; if(changed) app.classList.add('enter');
+  const changed = r !== LASTR; LASTR = r; if(changed && ME) refreshMe(); app.classList.remove('enter'); void app.offsetWidth; if(changed) app.classList.add('enter'); 
   const [v, b] = views[r];
   const full = r === 'home' || r === 'help';
   app.innerHTML = (S.announce ? `<p class="note banner" role="status">${ico('megaphone')}<span>${esc(S.announce)}</span></p>` : '') + v() + (full ? footerHTML() : `<footer class="mini"><span>© ${new Date().getFullYear()} NileDash</span><a href="#help">Help, terms and privacy</a></footer>`);
@@ -1351,7 +1480,7 @@ window.addEventListener('hashchange', () => {
     else if(!document.getElementById(h)) render();
     const el = document.getElementById(h); el && el.scrollIntoView(); return;
   }
-  if(h && views[h]) history.replaceState({}, '', BASE + '/' + h);
+  if(h && views[h]) history.replaceState({}, '', BASE + '/' + h); else if(h.indexOf('profile/') === 0){ PROF_USER = h.slice(8); history.replaceState({}, '', BASE + '/' + h); }
   pendingChat = null;
   if(CHAT.oid) closeChat(true, true);
   window.scrollTo(0,0); render();
@@ -1362,7 +1491,7 @@ function pingNew(){
   S.orders.forEach(o => {
     const k = o.id + ':' + o.status; if(SEEN[k] !== undefined) return; SEEN[k] = 1;
     if(!SEEN.__init) return;
-    if(o.status === 'open' && isDue(o) && !isExpired(o) && canTake(o, ME) && o.uid !== ME.username && lsGet('lazynile_online_' + ME.username, true)) new Notification('New task', {body: o.item + ' → ' + o.to});
+    if(o.status === 'open' && isDue(o) && !isExpired(o) && canTake(o, ME) && o.uid !== ME.username && isOnline(ME.username)) new Notification('New task', {body: o.item + ' → ' + o.to});
     if(o.status === 'taken' && o.uid === ME.username) new Notification('Order accepted', {body: (o.runner ? o.runner.name : 'A courier') + ' is on the way.'});
   });
   SEEN.__init = 1;
@@ -1372,12 +1501,16 @@ $('#app').addEventListener('click', () => { if('Notification' in window && Notif
 subs.add(() => {
   const r = route();
   if(r === 'order' || r === 'account' || r === 'login' || r === 'signup'){ updateCount(); return; }
-  if(document.activeElement && document.activeElement.closest('[data-acc-form],[data-keep],#bqForm')){ updateCount(); return; }
+  if(document.hidden){ updateCount(); return; }
+  const ae = document.activeElement;
+  if(ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '') || (ae.closest && ae.closest('[data-acc-form],[data-keep],#bqForm')))){ updateCount(); return; }
+  const y = window.scrollY || 0;
   render();
+  if(window.scrollY !== y) window.scrollTo(0, y);
 });
 const NUDGED = new Set();
 function nudgeUrgent(){
-  if(!ME || MODE() !== 'runner' || lsGet('lazynile_online_' + ME.username, true) === false) return;
+  if(!ME || MODE() !== 'runner' || !isOnline(ME.username)) return;
   openForRunners().filter(o => o.urgent && waitedMs(o) >= URGENT_NUDGE_MS).forEach(o => {
     const k = o.id + ':' + (o.bumpedAt || 0); if(NUDGED.has(k)) return; NUDGED.add(k);
     toast('Urgent task still waiting: ' + o.item.slice(0, 40));
@@ -1389,6 +1522,18 @@ render();
 renderAuth();
 $('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) logout(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if(b && ME) setMode(b.dataset.mode); });
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-prof],[data-fadd],[data-faccept],[data-fdecline],[data-fcancel],[data-funfriend],[data-dm],[data-like]');
+  if(!t || !ME) return;
+  if(t.dataset.prof) return openUserProfile(t.dataset.prof);
+  if(t.dataset.like) return likePost(t.dataset.like, t);
+  if(t.dataset.dm) return openDM(t.dataset.dm, t.dataset.dmname || '');
+  if(t.dataset.fadd) return socialAct('send', t.dataset.fadd);
+  if(t.dataset.faccept) return socialAct('accept', t.dataset.faccept);
+  if(t.dataset.fdecline) return socialAct('remove', t.dataset.fdecline, 'Request declined');
+  if(t.dataset.fcancel) return socialAct('remove', t.dataset.fcancel, 'Request cancelled');
+  if(t.dataset.funfriend) return socialAct('remove', t.dataset.funfriend, 'Friend removed');
+});
 document.addEventListener('click', e => {
   const pop = $('#menuPop'), btn = $('#menuBtn'); if(!pop) return;
   if(e.target.closest('#menuBtn')){ const open = pop.hidden; pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); return; }

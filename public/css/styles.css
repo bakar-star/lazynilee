@@ -261,6 +261,15 @@ footer .about{color:var(--muted);max-width:38ch;margin-top:12px}
 .cm.sys{align-self:center;background:var(--brand-soft);color:var(--brand);border-color:transparent;font-size:.82rem;text-align:center}
 .qr{padding:8px 12px 0;flex-wrap:nowrap;overflow-x:auto}.qr .chip{cursor:pointer;white-space:nowrap;font:inherit;font-size:.82rem}
 .dot-u{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-left:4px;vertical-align:middle}
+.like-btn.liked{color:var(--bad);border-color:var(--bad)}
+.like-btn.pop svg{animation:pop .3s var(--ease)}
+.on-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-left:6px;vertical-align:middle}
+.prof-hero{display:flex;gap:16px;align-items:center;animation:rise .35s var(--ease) both}
+.f-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.dm-row{cursor:pointer}
+.btn{transition:background .15s,border-color .15s,transform .1s}
+.btn:active{transform:scale(.97)}
+@media(hover:hover){.order{transition:transform .18s ease,box-shadow .18s ease}.order:hover{transform:translateY(-2px)}}
 
 .qa{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
 .qa-c{display:grid;gap:4px;padding:18px;border-radius:16px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow);text-decoration:none;color:var(--ink)}
@@ -416,8 +425,8 @@ details[open] summary .chev{transform:rotate(180deg)}
 .enter .track li{animation:rise .45s var(--ease) both;animation-delay:var(--d)}
 .enter .track li::after{animation:draw .4s var(--ease) both;animation-delay:var(--d)}
 
-#app.enter{animation:fade .25s}
-#app.enter .orders>.order{animation:rise .4s var(--ease) both;animation-delay:calc(var(--i,0)*55ms)}
+#app.enter{animation:fade .16s ease}
+#app.enter .orders>.order{animation:rise .4s var(--ease) both;animation-delay:calc(var(--i,0)*45ms)}
 
 .chat-back{backdrop-filter:blur(4px);animation:fade .2s}
 .chat{box-shadow:0 0 60px rgba(0,0,0,.25);margin:0}
@@ -477,12 +486,13 @@ details[open] summary .chev{transform:rotate(180deg)}
 .replies{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--line);animation:rise .25s var(--ease)}
 .reply{display:flex;gap:10px}.reply .av{width:28px;height:28px;font-size:.7rem;flex:none}.reply p{overflow-wrap:anywhere;font-size:.95rem}.reply small{color:var(--muted)}
 .reply-form{display:flex;gap:8px;align-items:center}
-#app.enter .posts>.post{animation:rise .4s var(--ease) both;animation-delay:calc(var(--i,0)*55ms)}
+#app.enter .posts>.post{animation:rise .4s var(--ease) both;animation-delay:calc(var(--i,0)*45ms)}
 
 .b-expired{background:var(--bad-soft);color:var(--bad)}
 .order.expired{opacity:.92;border-style:dashed}
 .meta.nudge{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:8px 12px;font-weight:600}
 .meta.nudge span{display:inline-flex;align-items:center;gap:6px}
+.meta.nudge.danger{background:var(--bad-soft);color:var(--bad)}
 .route span.rt{background:var(--ok-soft);color:var(--ok);border-color:transparent;font-weight:700}
 .note.ok{background:var(--ok-soft);color:var(--ok);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .note.bad,.note.alert-link.bad{background:var(--bad-soft);color:var(--bad)}.note.alert-link.bad span,.note.alert-link.bad b{color:var(--bad)}
