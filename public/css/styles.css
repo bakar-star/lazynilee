@@ -606,3 +606,20 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
   #review .cta-row{display:none!important}
   .receipt{box-shadow:none!important;margin:0 auto!important}
 }
+
+.su-prog{display:grid;gap:8px;margin-bottom:16px}
+.su-segs{display:flex;gap:6px}
+.su-segs i{flex:1;height:5px;border-radius:99px;background:var(--line);transition:background .25s}
+.su-segs i.on{background:var(--brand)}
+.su-lab{font-size:.8rem;font-weight:700;color:var(--muted)}
+.su-lab2{display:block;font-weight:600;margin-bottom:8px}
+.su-step{display:grid;gap:14px}
+.su-step[hidden]{display:none!important}
+.su-step input{font-size:16px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:#fff;color:#1f2937;border:1px solid var(--line-strong);font-weight:700}
+.gbtn:hover{background:#f2f6f9;border-color:var(--line-strong)}
+.su-or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.8rem;font-weight:600;margin:14px 0}
+.su-or::before,.su-or::after{content:'';flex:1;border-top:1px solid var(--line)}
+.idrop{display:grid;gap:10px;border:1.5px dashed var(--line-strong);border-radius:var(--r-md);padding:16px;text-align:center}
+.idrop img{max-width:100%;max-height:180px;border-radius:8px;margin-inline:auto}
+.idrop .cta-row{justify-content:center}
