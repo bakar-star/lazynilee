@@ -423,6 +423,12 @@ service cloud.firestore {
           && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members
           && get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted'
           && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000;
+        allow update: if signedIn()
+          && uname() != resource.data.uid
+          && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt', 'seenAt'])
+          && (!('deliveredAt' in request.resource.data) || request.resource.data.deliveredAt is int)
+          && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is int);
       }
     }
 
@@ -485,6 +491,12 @@ service cloud.firestore {
         && (request.resource.data.uid == uname() || request.resource.data.uid == 'system')
         && (!('text' in request.resource.data) || request.resource.data.text.size() <= 4000)
         && (!('data' in request.resource.data) || request.resource.data.data.size() <= 1000000);
+      allow update: if signedIn()
+        && uname() != resource.data.uid
+        && isParticipant(resource.data.oid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt', 'seenAt'])
+        && (!('deliveredAt' in request.resource.data) || request.resource.data.deliveredAt is int)
+        && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is int);
       
     }
 

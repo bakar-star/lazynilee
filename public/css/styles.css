@@ -643,3 +643,9 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
 .chat-list{background-image:radial-gradient(color-mix(in srgb, var(--brand) 8%, transparent) 1px, transparent 1.6px);background-size:22px 22px}
 .chat-in{gap:10px}
 .chat-in input{border-radius:99px;padding:11px 16px}
+
+.cm time{display:inline-flex;align-items:center;gap:3px}
+.ticks{display:inline-flex;align-items:center;color:var(--muted);line-height:0}
+.ticks svg{width:15px;height:15px;flex:none}
+.ticks svg+svg{margin-left:-8px}
+.ticks.seen{color:var(--ok)}

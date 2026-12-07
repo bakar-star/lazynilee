@@ -901,7 +901,7 @@ function openChat(oid, fromUrl){
     </form>
   </section>`;
   if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) $('#cm-mic').hidden = true;
-  markRead(oid); CHAT.unsub = chatWatch(oid, m => { drawMsgs(m); markRead(oid); });
+  markRead(oid); CHAT.unsub = chatWatch(oid, m => { drawMsgs(m); markRead(oid); chatReceipts(oid, m, true); });
 }
 function closeChat(anim, fromPop){
   if(CHAT.unsub){ CHAT.unsub(); CHAT.unsub = null; }
@@ -912,9 +912,11 @@ function closeChat(anim, fromPop){
   if(!fromPop && CHAT.returnTo && pathSegs()[0] === 'chat') goPath(CHAT.returnTo, true);
   CHAT.returnTo = null;
 }
+const ticksHTML = m => m.uid === ME.username ? `<span class="ticks${m.seenAt ? ' seen' : ''}">${ico('check')}${(m.deliveredAt || m.seenAt) ? ico('check') : ''}</span>` : '';
 function drawMsgs(msgs){
   const list = $('#cm-list'); if(!list) return;
   if(msgs.length < CHAT.shown.size){ list.innerHTML = ''; CHAT.shown = new Set(); }
+  msgs.forEach(m => { if(CHAT.shown.has(m.id) && m.uid === ME.username){ const el = list.querySelector(`[data-mid="${m.id}"] .ticks`); if(el){ const h = ticksHTML(m); if(h && el.outerHTML !== h) el.outerHTML = h; } } });
   const fresh = msgs.filter(m => !CHAT.shown.has(m.id));
   if(!fresh.length) return;
   const empty = list.querySelector('.chat-empty'); if(empty) empty.remove();
@@ -928,7 +930,7 @@ function drawMsgs(msgs){
       : `<span>${esc(m.text).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace('https://www.google.com/maps/search/?api=1&query=', 'View location on the map')}</a>`)}</span>`;
     const dk = new Date(m.at).toDateString();
     if(!m.sys){ const le = list.lastElementChild; if(!le || le.dataset.day !== dk) list.insertAdjacentHTML('beforeend', `<div class="cm-day">${dk === new Date().toDateString() ? 'Today' : dk === new Date(Date.now() - 864e5).toDateString() ? 'Yesterday' : new Date(m.at).toLocaleDateString('en-NG', {day:'numeric', month:'short', year:'numeric'})}</div>`); }
-    list.insertAdjacentHTML('beforeend', `<div class="cm ${m.sys ? 'sys' : m.uid === ME.username ? 'me' : ''}" data-day="${dk}">${body}<time>${clock(m.at)}</time></div>`);
+    list.insertAdjacentHTML('beforeend', `<div class="cm ${m.sys ? 'sys' : m.uid === ME.username ? 'me' : ''}" data-mid="${esc(m.id)}" data-day="${dk}">${body}<time>${clock(m.at)}${ticksHTML(m)}</time></div>`);
   });
   if(nearEnd || mineLast) list.scrollTop = list.scrollHeight;
   refreshPriceCards();
@@ -958,7 +960,7 @@ async function sendMsg(p){
   if(typeof p.text === 'string') p.text = p.text.slice(0, 4000);
   const m = {id:'m' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), oid:CHAT.oid, uid:ME.username, name:ME.name, at:Date.now(), type:'text', ...p};
   try{ await chatSend(m); return true; }
-  catch(e){ if(m.type === 'text' && navigator.onLine === false){ QUEUE.push(m); toast('Offline. Message queued and will send automatically.'); return true; } toast('Could not send. Storage may be full or the connection dropped.'); return false; }
+  catch(e){ if(m.type === 'text' && !await probeNet()){ QUEUE.push(m); toast('Offline. Message queued and will send automatically.'); return true; } toast('Could not send. Storage may be full or the connection dropped.'); return false; }
 }
 function compressImage(file, lim = 600000){
   return new Promise((res, rej) => {
@@ -1310,6 +1312,7 @@ function dmListHTML(){
   const ths = dmThreads();
   const rows = fr.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName, th = ths[pairIdOf(ME.username, o)]; return {o, nm, th}; })
     .sort((a, b) => ((b.th && b.th.lastAt) || 0) - ((a.th && a.th.lastAt) || 0));
+  rows.forEach(({o}) => patchDeliveredDM(pairIdOf(ME.username, o)));
   return `<h2 class="chath">Messages</h2><div class="chatlist">${rows.map(({o, nm, th}) => `<button type="button" class="chatrow dm-row" data-dm="${esc(o)}" data-dmname="${esc(nm)}"><span class="chatav">${avHTML(nm, '')}${isOnline(o) ? '<i class="ondot"></i>' : ''}</span><span class="chatmid"><span class="chatname">${esc(nm)}</span><span class="chatprev">${th && th.lastText ? (th.lastBy === ME.username ? 'You: ' : '') + esc(th.lastText) : 'Say hello'}</span></span><span class="chatmeta"><time>${chatTime(th && th.lastAt)}</time>${th && dmUnread(th) ? '<span class="unreaddot"></span>' : ''}</span></button>`).join('')}</div>`;
 }
 function openDM(other, name){
@@ -1327,7 +1330,7 @@ function openDM(other, name){
   </section>`;
   el.onclick = e => { if(e.target.closest('[data-dm-close]')) closeDM(); };
   $('#dm-form').onsubmit = async e => { e.preventDefault(); const v = $('#dm-text').value.trim(); if(!v) return; $('#dm-text').value = ''; try{ await dmSend(other, DM.name, v); }catch(_){ toast('Could not send. Try again.'); } };
-  DM.unsub = dmWatch(pairId, ms => renderDMs(ms));
+  DM.unsub = dmWatch(pairId, ms => { renderDMs(ms); dmReceipts(pairId, ms, true); });
   dmMarkRead(pairId);
 }
 function renderDMs(ms){
@@ -1337,7 +1340,7 @@ function renderDMs(ms){
   ms.forEach(m => {
     const dk = new Date(m.at).toDateString();
     if(dk !== lastDay){ lastDay = dk; html += `<div class="cm-day">${dk === new Date().toDateString() ? 'Today' : dk === new Date(Date.now() - 864e5).toDateString() ? 'Yesterday' : new Date(m.at).toLocaleDateString('en-NG', {day:'numeric', month:'short', year:'numeric'})}</div>`; }
-    html += `<div class="cm${m.uid === ME.username ? ' me' : ''}"><span>${esc(m.text)}</span><time>${clock(m.at)}</time></div>`;
+    html += `<div class="cm${m.uid === ME.username ? ' me' : ''}"><span>${esc(m.text)}</span><time>${clock(m.at)}${ticksHTML(m)}</time></div>`;
   });
   list.innerHTML = html;
   list.scrollTop = list.scrollHeight;
@@ -1391,6 +1394,7 @@ function viewChats(){
   }).join('');
   const body = list.length ? `<h2 class="chath">Order chats</h2><div class="chatlist">${rows}</div>`
     : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No conversations yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Open the board</a></div></div>`;
+  list.forEach(o => patchDelivered(o.id));
   return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + dmListHTML() + body;
 }
 function viewDash(){ return MODE() === 'runner' ? viewDashRunner() : viewDashReq(); }
@@ -1695,6 +1699,7 @@ subs.add(() => {
   if(document.hidden){ updateCount(); return; }
   const ae = document.activeElement;
   if(ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '') || (ae.closest && ae.closest('[data-acc-form],[data-keep],#bqForm')))){ updateCount(); return; }
+  if(!sigChanged()){ updateCount(); return; }
   const y = window.scrollY || 0;
   render();
   if(window.scrollY !== y) window.scrollTo(0, y);

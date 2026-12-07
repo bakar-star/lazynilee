@@ -281,7 +281,7 @@ function bindAuthForms(err){
     }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; }
   };
 }
-subs.add(() => { if(document.activeElement && document.activeElement.closest('form')) return; render(); });
+subs.add(() => { if(document.activeElement && document.activeElement.closest('form')) return; if(!sigChanged()) return; render(); });
 $('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) signOut(); });
 initData().then(async () => { watchUsers(); await restoreSession(); adminExists = await checkAdmin(); S.authReady = true; renderAuth(); render(); });
 </script>
