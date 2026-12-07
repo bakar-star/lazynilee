@@ -1,7 +1,7 @@
 {
-  "name": "LaZy Nile — Campus errands",
-  "short_name": "LaZy Nile",
-  "description": "Request anything from the food court, car park, mini mart or print shop. A nearby student runner accepts it and brings it to your hostel.",
+  "name": "NileDash — Campus tasks",
+  "short_name": "NileDash",
+  "description": "Request anything from the food court, car park, mini mart or print shop. A nearby student courier accepts it and brings it to your hostel.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
