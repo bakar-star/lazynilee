@@ -623,3 +623,23 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
 .idrop{display:grid;gap:10px;border:1.5px dashed var(--line-strong);border-radius:var(--r-md);padding:16px;text-align:center}
 .idrop img{max-width:100%;max-height:180px;border-radius:8px;margin-inline:auto}
 .idrop .cta-row{justify-content:center}
+
+.chath{font-size:1.05rem;margin:20px 0 10px}
+.chatlist{display:grid;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin-bottom:6px}
+.chatrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 14px;cursor:pointer;font:inherit;color:var(--ink)}
+.chatrow:last-child{border-bottom:0}
+.chatrow:hover{background:color-mix(in srgb, var(--brand) 6%, var(--surface))}
+.chatrow:active{background:var(--brand-soft)}
+.chatav{position:relative;flex:none;line-height:0}
+.chatav .av{width:52px;height:52px}
+.ondot{position:absolute;right:0;bottom:0;width:14px;height:14px;border-radius:50%;background:var(--ok);border:2.5px solid var(--surface)}
+.chatmid{flex:1;min-width:0;display:grid;gap:1px}
+.chatname{font-weight:700;font-size:.98rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatprev{color:var(--muted);font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatmeta{display:grid;justify-items:end;gap:5px;flex:none}
+.chatmeta time{font-size:.72rem;color:var(--muted)}
+.unreaddot{width:10px;height:10px;border-radius:50%;background:var(--brand);display:inline-block}
+.cm-day{align-self:center;background:color-mix(in srgb, var(--ink) 9%, transparent);color:var(--muted);font-size:.72rem;font-weight:700;padding:3px 12px;border-radius:99px;margin:8px 0 2px}
+.chat-list{background-image:radial-gradient(color-mix(in srgb, var(--brand) 8%, transparent) 1px, transparent 1.6px);background-size:22px 22px}
+.chat-in{gap:10px}
+.chat-in input{border-radius:99px;padding:11px 16px}

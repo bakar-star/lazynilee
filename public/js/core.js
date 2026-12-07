@@ -24,10 +24,7 @@ const waitedMs = o => Math.max(0, Date.now() - (o.bumpedAt || o.createdAt || 0))
 const minsLeft = o => Math.max(0, Math.ceil((waitStart(o) + EXPIRE_MS - Date.now()) / 60000));
 const DUE_LEAD_MS = 10*60000;
 const isDue = o => { const t = o && o.when ? (new Date(o.when).getTime() || 0) : 0; return !t || t - Date.now() <= DUE_LEAD_MS; };
-const FEMALE_HOSTELS = HOSTELS.filter(h => h !== 'Boys hostel');
-const insideFemale = o => !!(o && o.inside && FEMALE_HOSTELS.includes(o.to));
-const eligibleInside = u => !!(u && u.gender === 'female' && u.femaleStatus === 'approved');
-const canTake = (o, u) => (!insideFemale(o) || eligibleInside(u)) && (!o.want || !u || o.want === u.username);
+const canTake = (o, u) => !o.want || !u || o.want === u.username;
 const openForRunners = () => S.orders.filter(o => o.status === 'open' && isDue(o) && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
 function strikesOf(uid){
   let cancels = 0, noshows = 0;
@@ -335,7 +332,7 @@ async function createAccount(d, role){
   const priv = {};
   if(role !== 'admin'){ priv.matric = matric; if(d.idPhoto) priv.idPhoto = d.idPhoto; }
   const savePriv = async () => { if(Object.keys(priv).length) await setPrivate(priv, un); };
-  const pend = async () => { if(d.idPhoto){ try{ await patchUser(un, {vstatus:'pending'}); }catch(_){} } };
+  const pend = async () => { if(matric){ try{ await patchUser(un, {vstatus:'pending'}); }catch(_){} } };
   if(auth){
     if(google){
       try{ await claimUsername(d.guid, un); }
@@ -357,7 +354,7 @@ async function createAccount(d, role){
   }
   if(google){ S.lastRecovery = null; }
   else { try{ S.lastRecovery = await setupRecovery(un, d.password); }catch(_){ S.lastRecovery = null; } }
-  setMe({username:un, ...prof, role, vstatus: d.idPhoto ? 'pending' : ''});
+  setMe({username:un, ...prof, role, matric, vstatus: matric ? 'pending' : ''});
 }
 function signOut(){ if(auth) auth.signOut().catch(() => {}); stopShared(); ME = null; lsSet(SESSION_KEY, null); lsSet('lazynile_me_cache', null); onAuth(); toast('Logged out'); }
 async function restoreSession(){
