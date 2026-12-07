@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <script>document.write('<base href="' + (location.pathname.indexOf('/lazynilee') === 0 ? '/lazynilee/' : '/') + '">');</script>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('lazynile_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){}</script>
 <meta name="robots" content="noindex">
 <title>NileDash Admin</title>
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
@@ -50,9 +51,10 @@ async function markAdmin(username){
 }
 
 function renderAuth(){
-  $('#auth').innerHTML = ME ? `<span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">${ico('log-out')}Log out</button>` : '';
+  $('#auth').innerHTML = ME ? `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">${ico('log-out')}Log out</button>` : '';
 }
 onAuth = () => { renderAuth(); render(); };
+document.addEventListener('click', e => { if(e.target.closest('#themeBtn')){ const t = toggleTheme(); const b = $('#themeBtn'); if(b) b.innerHTML = ico(t === 'dark' ? 'sun' : 'moon'); } });
 
 function viewSetup(){
   return pageHead('First-time setup', 'Create the admin account', 'No admin exists yet. The account you create here can see settlements and control promos. Do this before sharing the link.') + `<div class="panel" style="max-width:720px"><form id="setupForm" novalidate>
@@ -142,7 +144,7 @@ function reportsAndRunners(){
   const agt = r => r.against || (r.by === r.o.uid ? (r.o.runner && r.o.runner.uid) : r.o.uid) || '';
   const cnt = {}; list.forEach(r => { const a = agt(r); if(a) cnt[a] = (cnt[a] || 0) + 1; });
   const reps = list.map(r => { const a = agt(r), u = ur[a], t = a ? strikesOf(a) : null;
-    return `<div class="rep ${['refunded','closed'].includes(caseStatus(r)) ? 'done' : ''} ${t && t.strikes >= STRIKE_WARN ? 'warn' : ''}"><b><span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span> ${esc(r.text)}</b><small>${esc(r.name)} · ${new Date(r.at).toLocaleDateString('en-NG', {day:'numeric', month:'short'})} · Order: ${esc(r.o.item)}${r.o.runner ? ' · Courier: ' + esc(r.o.runner.name) : ''}</small>
+    return `<div class="rep ${['refunded','closed'].includes(caseStatus(r)) ? 'done' : ''} ${t && t.strikes >= STRIKE_WARN ? 'warn' : ''}"><b><span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span> ${r.reason ? `<span class="cbadge">${esc(r.reason)}</span> ` : ''}${esc(r.text)}</b><small>${esc(r.name)} · ${new Date(r.at).toLocaleDateString('en-NG', {day:'numeric', month:'short'})} · Order: ${esc(r.o.item)}${r.o.runner ? ' · Courier: ' + esc(r.o.runner.name) : ''}</small>
     <div class="actions">${a ? `<span class="hint" style="align-self:center">Against @${esc(a)} · ${cnt[a]} report${cnt[a] > 1 ? 's' : ''}${t && t.strikes ? ' · ' + t.cancels + ' cancelled, ' + t.noshows + ' no-show' : ''}${u && u.suspended ? ' · suspended' : ''}</span>` : ''}
     ${a && u && u.role !== 'admin' ? (u.suspended ? `<button class="btn sm" data-restore="${esc(a)}">Restore @${esc(a)}</button>` : `<button class="btn sm" data-susp="${esc(a)}">Suspend @${esc(a)}</button>`) : ''}
     ${(() => { const st = caseStatus(r), b = (k, l) => st === k ? '' : `<button class="btn sm" data-case="${k}" data-oid="${r.o.id}" data-i="${r.i}">${l}</button>`; return `<input id="ra-${r.o.id}-${r.i}" type="number" min="0" placeholder="Refund ₦" value="${r.refund ?? (r.o.price ? r.o.price.amount : '')}" style="width:110px">` + b('investigating', 'Investigate') + b('refunded', 'Refunded') + b('closed', 'Close') + (st === 'closed' || st === 'refunded' ? b('open', 'Reopen') : ''); })()}</div></div>`; }).join('');
@@ -155,10 +157,22 @@ function reportsAndRunners(){
   return `<section class="admin-sec"><h2>Cases (reports)</h2>${reps || '<div class="empty"><p>No reports.</p></div>'}</section>
   <section class="admin-sec"><h2>Courier reliability</h2><p class="hint" style="margin-bottom:10px">Cancellations count when a courier drops a task after accepting. No-shows are marked by customers. ${STRIKE_WARN}+ combined is highlighted.</p>${rows ? `<div class="tbl"><table style="min-width:640px"><thead><tr><th>Courier</th><th>Student check</th><th class="n">Delivered</th><th class="n">Cancelled</th><th class="n">No-shows</th><th class="n">Reports</th><th class="n">Rating</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><p>No couriers yet.</p></div>'}</section>`;
 }
+function dashCards(){
+  const all = sorted(), now = Date.now(), ds = new Date(); ds.setHours(0, 0, 0, 0);
+  const today = all.filter(o => o.createdAt >= +ds).length;
+  const openNow = all.filter(o => o.status === 'open').length;
+  const couriers7 = new Set(all.filter(o => o.runner && o.createdAt >= now - 7 * 864e5).map(o => o.runner.uid)).size;
+  const done = all.filter(o => o.status === 'done');
+  const owed = done.filter(o => !S.settled[o.id]).reduce((s, o) => s + cutFor(o), 0);
+  const openReports = all.reduce((n, o) => n + (o.reports || []).filter(r => caseStatus(r) === 'open').length, 0);
+  const pendVer = (S.users || []).filter(u => u.vstatus === 'pending').length;
+  const card = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  return `<div class="stats">${card(today, 'Tasks today')}${card(openNow, 'Open now')}${card(couriers7, 'Active couriers \u00b7 7d')}${card(naira(owed), 'Unsettled fees')}${card(openReports, 'Open reports')}${card(pendVer, 'Pending verifications')}</div>`;
+}
 function extras(){
   const all = sorted(), hrs = Array(24).fill(0); all.forEach(o => hrs[new Date(o.createdAt).getHours()]++);
   const mx = Math.max(1, ...hrs), busy = hrs.map((n, h) => n ? `<div class="bar-row"><span>${h}:00</span><div class="bar-t"><i style="width:${Math.max(4, n / mx * 100)}%"></i></div><b>${n}</b></div>` : '').join('');
-  return analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
+  return dashCards() + analytics() + queues() + reportsAndRunners() + auditPanel() + `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
   <section class="admin-sec"><h2>Users</h2><form id="userForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="u-name" style="flex:1;min-width:180px" placeholder="Username" autocapitalize="none"><button class="btn" type="submit" data-act="suspend">Suspend</button><button class="btn" type="submit" data-act="restore">Restore</button></form></section>
   <section class="admin-sec"><h2>Busiest hours</h2><div class="panel">${busy || '<p class="hint">No orders yet.</p>'}</div></section>`;
 }

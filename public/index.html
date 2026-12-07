@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <script>document.write('<base href="' + (location.pathname.indexOf('/lazynilee') === 0 ? '/lazynilee/' : '/') + '">');</script>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('lazynile_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){}</script>
 <title>NileDash — Campus tasks, handled by students</title>
 <meta name="description" content="NileDash — campus tasks, handled by students. Request anything from the food court or anywhere around campus, and a nearby courier brings it to your hostel.">
 <meta property="og:type" content="website">
@@ -61,6 +62,7 @@ function movePill(){
 function markNav(){ const r = route(); document.querySelectorAll('#auth a[href="#login"], #auth a[href="#signup"]').forEach(a => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current','page') : a.removeAttribute('aria-current')); document.querySelectorAll('#topnav a').forEach(a => a.dataset.r === r ? a.setAttribute('aria-current','page') : a.removeAttribute('aria-current')); movePill(); }
 function afterRender(ch){
   S.orders.forEach(o => STP[o.id] = o.status);
+  if(SHARE_TASK){ const el = document.getElementById('task-' + SHARE_TASK); if(el){ el.scrollIntoView({block:'center'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2800); SHARE_TASK = null; } }
   const app = $('#app');
   if(ch){
     app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 8)));
@@ -208,12 +210,14 @@ function renderAuth(){
   const el = $('#auth'); if(!el) return;
   renderNav();
   el.innerHTML = ME
-    ? `<a class="icon-btn bell-btn" href="#inbox" aria-label="Notifications">${ico('bell')}<span class="count bell-count" id="notifCount" hidden>0</span></a><div class="seg" role="group" aria-label="Switch mode"><button type="button" data-mode="requester" aria-pressed="${MODE() === 'requester'}">Request</button><button type="button" data-mode="runner" aria-pressed="${MODE() === 'runner'}">Earn</button></div>${MODE() === 'requester' ? `<a class="btn primary sm desk" href="#order">${ico('plus')}Request a task</a>` : ''}<div class="menu"><button class="who" id="menuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avHTML(ME.name, ME.avatar)}<span class="who-n">${esc(ME.name.split(' ')[0])}</span>${ico('chevron-down','chev')}</button><div class="menu-pop" id="menuPop" role="menu" hidden><div class="menu-head"><b>${esc(ME.name)}</b><small>@${esc(ME.username)}</small></div><a role="menuitem" href="#account">${ico('user')}Account</a><button role="menuitem" id="installBtn" type="button" hidden>${ico('download')}Install app</button><button role="menuitem" id="logoutBtn" type="button">${ico('log-out')}Log out</button></div></div>`
-    : `<button class="btn sm" id="installBtn" type="button" hidden>${ico('download')}Install</button><a class="btn sm desk" href="#login">Log in</a><a class="btn primary sm" href="#signup">Sign up</a>`;
+    ? `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><a class="icon-btn bell-btn" href="#inbox" aria-label="Notifications">${ico('bell')}<span class="count bell-count" id="notifCount" hidden>0</span></a><div class="seg" role="group" aria-label="Switch mode"><button type="button" data-mode="requester" aria-pressed="${MODE() === 'requester'}">Request</button><button type="button" data-mode="runner" aria-pressed="${MODE() === 'runner'}">Earn</button></div>${MODE() === 'requester' ? `<a class="btn primary sm desk" href="#order">${ico('plus')}Request a task</a>` : ''}<div class="menu"><button class="who" id="menuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avHTML(ME.name, ME.avatar)}<span class="who-n">${esc(ME.name.split(' ')[0])}</span>${ico('chevron-down','chev')}</button><div class="menu-pop" id="menuPop" role="menu" hidden><div class="menu-head"><b>${esc(ME.name)}</b><small>@${esc(ME.username)}</small></div><a role="menuitem" href="#account">${ico('user')}Account</a><button role="menuitem" id="installBtn" type="button" hidden>${ico('download')}Install app</button><button role="menuitem" id="logoutBtn" type="button">${ico('log-out')}Log out</button></div></div>`
+    : `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><button class="btn sm" id="installBtn" type="button" hidden>${ico('download')}Install</button><a class="btn sm desk" href="#login">Log in</a><a class="btn primary sm" href="#signup">Sign up</a>`;
   const ib = el.querySelector('#installBtn'); if(ib && window.__installPrompt) ib.hidden = false;
 }
 onAuth = () => { renderAuth(); updateTabbar(); };
 try{ const rf = new URLSearchParams(location.search).get('ref'); if(rf) lsSet('lazynile_ref', String(rf).toLowerCase().slice(0, 24)); }catch(_){}
+let SHARE_TASK = null;
+try{ const tq = new URLSearchParams(location.search).get('task'); if(tq){ SHARE_TASK = String(tq).slice(0, 64); history.replaceState({}, '', location.pathname); } }catch(_){}
 const goNext = () => { const n = S.next || 'feed'; S.next = null; location.hash = '#' + n; };
 function logout(){ PREFILL = null; closeChat(); closeReview(); signOut(); if(route() === 'home' && !location.hash) render(); else location.hash = '#home'; }
 
@@ -487,7 +491,7 @@ function orderCard(o){
     if((o.groupMembers || []).includes(ME.username)) body += `<div class="meta"><span>You are in this group. <button class="btn sm" type="button" data-leave="${esc(o.id)}">Leave group</button></span></div>`;
     if(o.promoCode) body += `<div class="meta"><span>${ico('gift')}Promo <b>${esc(o.promoCode)}</b> applied: −${naira(o.promoDiscount || 0)} off the fee</span></div>`;
   }
-  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(S.orders.filter(x => x.status==='done' && x.runner && x.runner.uid===o.runner.uid).length))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
+  if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(S.orders.filter(x => x.status==='done' && x.runner && x.runner.uid===o.runner.uid).length))}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${topRatedChip(o.runner.uid)}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
   const live = o.status === 'taken' || o.status === 'bought';
   if(o.price) body += `<div class="meta"><span>Item price: <b class="num">${naira(o.price.amount)}</b>${o.price.confirmedAt ? ' · confirmed · total with fee <b class="num">' + naira(o.price.amount + o.fee - (o.promoDiscount || 0)) + '</b>' : ' · waiting for the customer to confirm in chat'}</span></div>`;
   if(mine && o.runner && contactOf(o).account && (live || o.status === 'done')) body += `<div class="meta pay"><span>Pay your courier: <b>${esc(contactOf(o).bank || '')} <span class="num">${esc(contactOf(o).account)}</span></b>${contactOf(o).accName ? ' · ' + esc(contactOf(o).accName) : ''}</span><button class="btn sm" data-copy-acct="${esc(contactOf(o).account)}">${ico('copy')}Copy account</button></div>`;
@@ -500,6 +504,7 @@ function orderCard(o){
   if(o.runner && (mine || (myRun && phoneVisible(o, ME)))){ const peerPh = mine ? myCourierPhone(o) : phoneOf(o); if(peerPh) body += `<div class="actions"><a class="btn sm" href="tel:${esc(peerPh)}">${ico('phone')}Call</a><a class="btn sm" href="${waLink(peerPh, 'Hi, about the NileDash order: ' + o.item)}" target="_blank" rel="noopener">${ico('message-circle')}WhatsApp</a></div>`; }
   if(o.status === 'done' && myRun) body += `<div class="meta"><span>You earned <b class="num">${naira(o.fee - cutFor(o))}</b></span><span>${cutFor(o) ? 'Settle <b class="num">' + naira(cutFor(o)) + '</b> with NileDash' : 'No settlement (promo)'}</span></div>`;
   let acts = `<button class="btn sm" data-copy="${o.id}">${ico('copy')}Copy for WhatsApp</button>`;
+  if(o.status === 'open') acts += `<a class="btn sm" href="${waLink('', taskShareText(o))}" target="_blank" rel="noopener">${ico('share-2')}Share on WhatsApp</a>`;
   if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : lsGet('lazynile_online_' + ME.username, true) === false ? '<span class="hint" style="align-self:center">Go online to accept</span>' : `<button class="btn primary sm" data-accept="${o.id}">${ico('check')}Accept this order</button>`) + acts + (mine ? `<button class="btn sm" data-cancel="${o.id}">${ico('x')}Cancel</button>` : '');
   if(o.status === 'open' && mine){
     acts = (ex ? `<button class="btn primary sm" data-bump="${o.id}" data-add="${BUMP_FEE}">${ico('rotate-ccw')}Repost with +${naira(BUMP_FEE)}</button><button class="btn sm" data-bump="${o.id}" data-add="0">Repost, same fee</button>`
@@ -520,11 +525,11 @@ function orderCard(o){
   if((o.status === 'taken' || o.status === 'bought' || o.status === 'done') && (mine || myRun)) acts = `<button class="btn primary sm" data-chat="${o.id}">${ico('message-circle')}Chat${unread(o.id) ? ' <span class="dot-u"></span>' : ''}</button>` + acts;
   if(mine && (o.status === 'done' || o.status === 'cancelled') && !isFav(o)) acts += `<button class="btn sm" data-fav="${o.id}">${ico('star')}Save as favourite</button>`;
   if(mine && (o.status === 'done' || o.status === 'cancelled')) acts += `<button class="btn primary sm" data-reorder="${o.id}">${ico('rotate-ccw')}Reorder</button>` + (o.status === 'done' ? `<button class="btn sm" data-receipt="${o.id}">${ico('receipt')}Receipt</button>` : '');
-  (o.reports || []).filter(r => r.by === ME.username).forEach(r => { body += `<div class="meta"><span>Your report: <span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span>${r.refund ? ' · refunded ' + naira(r.refund) : ''}</span></div>`; });
+  (o.reports || []).filter(r => r.by === ME.username).forEach(r => { body += `<div class="meta"><span>Your report: <span class="badge ${CASE_BADGE[caseStatus(r)]}">${CASE[caseStatus(r)]}</span>${r.reason ? ' \u00b7 ' + esc(r.reason) : ''}${r.refund ? ' · refunded ' + naira(r.refund) : ''}</span></div>`; });
   if(o.review) body += `<div class="meta"><span>Review: <b>${starsStr(o.review.stars)}</b>${o.review.text ? ' “' + esc(o.review.text) + '”' : ''}</span></div>`;
   if(o.status === 'done' && mine && !o.review) acts = `<button class="btn dark sm" data-review="${o.id}">${ico('star')}Leave a review</button>` + acts;
   const form = acceptingId === o.id ? acceptForm(o, me) : '';
-  return `<article class="order ${ex ? 'expired' : ''} ${o.urgent && o.status==='open' ? 'urgent' : ''} ${STP[o.id] !== undefined && STP[o.id] !== o.status ? 'changed' : ''}">
+  return `<article id="task-${o.id}" class="order ${ex ? 'expired' : ''} ${o.urgent && o.status==='open' ? 'urgent' : ''} ${STP[o.id] !== undefined && STP[o.id] !== o.status ? 'changed' : ''}">
     <div class="o-top"><div class="o-item">${esc(o.item)}</div>${bdg(ostat(o))}</div>
     <div class="route"><span>${ico('store')}${esc(o.from)}${o.from2 ? ' + ' + esc(o.from2) : ''}</span><i>${ico('arrow-right')}</i><span>${ico('map-pin')}${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span>${o.inside ? '<span>Inside hostel</span>' : ''}${o.status === 'open' && !mine && onMyRoute(o) ? '<span class="rt">On your route</span>' : ''}${o.urgent ? `<span class="u">${ico('zap')}Urgent</span>` : ''}</div>
     <div class="meta"><span>${o.av ? avHTML(o.name, o.av, 'xs') : ico('user')}${esc(o.name)}</span>${phoneVisible(o, ME) ? `<span class="num">${ico('phone')}${esc(phoneOf(o) || 'loading…')}</span>` : (o.runner && o.runner.uid === ME.username ? `<span>${ico('key-round')}Number shows once the item is bought. Use chat.</span>` : '')}${!mine ? custChip(o.uid) : ''}<span class="num">${ico('banknote')}${o.promoDiscount ? '<s>' + naira(o.fee) + '</s> ' + naira(Math.max(0, o.fee - o.promoDiscount)) : naira(o.fee)} fee</span><span>${ico('clock')}${o.bumpedAt ? 'Reposted ' : ''}${ago(o.bumpedAt || o.createdAt)}</span></div>
@@ -603,6 +608,13 @@ function confirmBox(title, hint, yes, ok){
   el.innerHTML = `<div class="chat-back" data-ask-close></div><div class="modal"><h3>${title}</h3><p class="hint">${hint}</p><div class="cta-row"><button class="btn primary" id="cfYes">${yes}</button><button class="btn" data-ask-close>Keep it</button></div></div>`;
   el.onclick = e => { if(e.target.closest('#cfYes')){ hideOv(el); ok(); } else if(e.target.closest('[data-ask-close]')){ hideOv(el); } };
 }
+const REPORT_REASONS = ['No-show', 'Wrong item', 'Never delivered', 'Paid, nothing received', 'Rude or unsafe', 'Fee disagreement', 'Something else'];
+function reportModal(id){
+  const el = $('#review'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-ask-close></div><form class="modal" id="repForm"><h3>Report a problem</h3><p class="hint">Pick what happened — NileDash reviews every report and handles refunds where they apply.</p><div class="reasons">${REPORT_REASONS.map((r, i) => `<label class="reason"><input type="radio" name="reason" value="${esc(r)}"${i === 0 ? ' checked' : ''}><span>${esc(r)}</span></label>`).join('')}</div><label>Details <small>Optional</small><textarea id="rep-text" maxlength="1000" rows="3" placeholder="Add anything that helps us review it\u2026"></textarea></label><div class="cta-row"><button class="btn primary" type="submit">Send report</button><button class="btn" type="button" data-ask-close>Cancel</button></div></form>`;
+  el.onclick = e => { if(e.target.closest('[data-ask-close]')) hideOv(el); };
+  $('#repForm').onsubmit = async e => { e.preventDefault(); const reason = (document.querySelector('input[name="reason"]:checked') || {}).value || 'Something else'; const text = $('#rep-text').value.trim().slice(0, 1000); hideOv(el); try{ await transactOrder(id, c => ({...c, reports:[...(c.reports || []), {id:'r' + Date.now().toString(36), status:'open', history:[], by:ME.username, name:ME.name, reason, text, at:Date.now(), against: c.uid === ME.username ? ((c.runner && c.runner.uid) || '') : c.uid}]})); toast('Report sent to NileDash'); }catch(_){ toast('Could not send the report. Try again.'); } };
+}
 function askText(title, hint, ok, def){
   const el = $('#review'); showOv(el);
   el.innerHTML = `<div class="chat-back" data-ask-close></div><form class="modal" id="askForm"><h3>${title}</h3><p class="hint">${hint}</p><input id="ask-v" required autocomplete="off"><div class="cta-row"><button class="btn primary" type="submit">Confirm</button><button class="btn" type="button" data-ask-close>Cancel</button></div></form>`;
@@ -656,7 +668,7 @@ function bindBoard(){
       el.onclick = e => { if(e.target.closest('[data-ask-close]')){ hideOv(el); } };
       $('#payForm').onsubmit = async e => { e.preventDefault(); const f = $('#pay-f').files[0]; let receipt = ''; try{ if(f) receipt = await compressImage(f, 45000); }catch(_){} hideOv(el); const pn = await upd(id, c => ({...c, paid:{at:Date.now(), receipt}}), 'Marked as paid'); if(pn) sysMsg(id, 'Customer says they have paid.'); }; return; }
     if(t.dataset.received){ await upd(t.dataset.received, c => ({...c, received:Date.now()}), 'Payment confirmed'); return sysMsg(t.dataset.received, 'Courier confirmed payment received.'); }
-    if(t.dataset.report){ const id = t.dataset.report; return askText('Report a problem', 'Describe what went wrong. NileDash will review it and handle any refund.', v => upd(id, c => ({...c, reports:[...(c.reports||[]), {id:'r' + Date.now().toString(36), status:'open', history:[], by:ME.username, name:ME.name, text:v.slice(0,1000), at:Date.now(), against: c.uid === ME.username ? ((c.runner && c.runner.uid) || '') : c.uid}]}), 'Report sent to NileDash')); }
+    if(t.dataset.report){ const id = t.dataset.report; return reportModal(id); }
     if(t.dataset.ratecust){ const id = t.dataset.ratecust;
       return askText('Rate this customer', 'Enter 1 to 5 stars. Other couriers see the average.', v => { const n = parseInt(v); if(!(n >= 1 && n <= 5)) return toast('Enter a number from 1 to 5.'); upd(id, c => ({...c, custReview:{stars:n, at:Date.now(), by:ME.username}}), 'Thanks. Customer rated.'); }); }
     if(t.dataset.block){ const cur = get(t.dataset.block); if(!cur) return;
@@ -743,7 +755,7 @@ function openChat(oid, fromUrl){
   const el = $('#chat'); showOv(el);
   el.innerHTML = `<div class="chat-back" data-chat-close></div>
   <section class="chat" role="dialog" aria-label="Chat with ${esc(peer)}">
-    <div class="chat-h">${avHTML(peer, o.uid === ME.username ? o.runner.av : o.av)}<div><b>${esc(peer)}</b><small>${esc(o.item)}</small></div><button class="icon-btn" type="button" data-chat-close aria-label="Close chat">${ico('x')}</button></div>
+    <div class="chat-h">${avHTML(peer, o.uid === ME.username ? o.runner.av : o.av)}<div><b>${esc(peer)}</b>${o.uid === ME.username ? `<span class="cchips">${courierChips(o)}</span>` : ''}<small>${esc(o.item)}</small></div><button class="icon-btn" type="button" data-chat-close aria-label="Close chat">${ico('x')}</button></div>
     <div class="chat-list" id="cm-list"><p class="chat-empty">Say hello. Agree the final fee or leave a voice note.</p></div>
     <div class="chips qr" id="cm-qr">${QUICK[o.uid === ME.username ? 'customer' : 'runner'].map(q => `<button type="button" class="chip" data-qr="${esc(q)}">${esc(q)}</button>`).join('')}${o.runner && o.runner.uid === ME.username && o.status === 'taken' ? '<button type="button" class="chip" data-sendprice>Send item price</button>' : ''}<button type="button" class="chip" data-shareloc>Share my location</button></div>
     <div class="chat-rec" id="cm-rec" hidden><span class="dot"></span><span id="cm-time">0:00</span><button class="btn sm" type="button" id="cm-cancel">Cancel</button><button class="btn primary sm" type="button" id="cm-stop">Send</button></div>
@@ -792,6 +804,7 @@ function refreshPriceCards(){
 }
 subs.add(refreshPriceCards);
 document.addEventListener('click', async e => {
+  if(e.target.closest('#themeBtn')){ const t = toggleTheme(); const b = $('#themeBtn'); if(b) b.innerHTML = ico(t === 'dark' ? 'sun' : 'moon'); }
   const sp = e.target.closest('[data-sendprice]'), ok = e.target.closest('[data-priceok]');
   if(sp && CHAT.oid){ const oid = CHAT.oid, cur = S.orders.find(x => x.id === oid); if(!cur) return;
     if(cur.price && cur.price.confirmedAt) return toast('The price is already confirmed.');
@@ -897,6 +910,13 @@ function ratingOf(uid){
   const r = S.orders.filter(o => o.runner && o.runner.uid === uid && o.review);
   return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.review.stars, 0) / r.length} : {n:0, avg:0};
 }
+const topRatedChip = uid => { const r = ratingOf(uid); return (r.n >= 3 && r.avg >= 4.5) ? `<span class="cbadge gold">${ico('star','fill')}Top rated</span>` : ''; };
+function courierChips(o){
+  if(!o || !o.runner) return '';
+  const dn = S.orders.filter(x => x.status === 'done' && x.runner && x.runner.uid === o.runner.uid).length;
+  const b = badgeOf(dn);
+  return `${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${b ? `<span class="cbadge">${b}</span>` : ''}${topRatedChip(o.runner.uid)}`;
+}
 const ratingChip = uid => { const r = ratingOf(uid); return r.n ? `<span>${ico('star','fill')}<b>${r.avg.toFixed(1)}</b> (${r.n})</span>` : '<span>New courier</span>'; };
 function ratingRow(){ const r = ratingOf(ME.username); return r.n ? `<div class="price-row"><span>Courier rating</span><b>${ico('star','fill')} ${r.avg.toFixed(1)} (${r.n} review${r.n > 1 ? 's' : ''})</b></div>` : ''; }
 
@@ -975,7 +995,7 @@ function heroPreview(){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span class="tag">${mine ? 'Your latest request' : 'Your current delivery'}</span>${bdg(ostat(o))}</div>
       <div><h3 style="overflow-wrap:anywhere">${esc(o.item)}</h3><p class="muted" style="font-size:.9rem;margin-top:4px">${esc(o.from)} → ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}${o.inside ? ' · inside hostel' : ''}</p></div>
       <ol class="track">${steps.map(([c,a,b,tm]) => `<li class="${c}"><i class="nd">${c === 'on' ? ico('check') : ''}</i><div><b>${a}</b>${b ? `<span>${b}</span>` : ''}</div><time>${tm}</time></li>`).join('')}</ol>
-      ${o.runner ? `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span>${ratingChip(o.runner.uid)}</div>` : ''}
+      ${o.runner ? `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span>${ratingChip(o.runner.uid)}<span class="cchips">${courierChips(o)}</span></div>` : ''}
       <div class="fee-box" style="padding:10px 14px"><span style="font-size:.9rem">Delivery fee</span><b style="font-size:1.25rem">${naira(o.fee)}</b></div>
       <div class="actions" style="display:grid;gap:8px">${acts.join('')}</div>
     </aside>`;

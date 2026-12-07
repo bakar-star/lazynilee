@@ -549,3 +549,19 @@ footer{max-width:1000px;margin-inline:auto;grid-template-columns:minmax(220px,1.
 .authform .grid2{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 @media (max-width:760px){footer{grid-template-columns:1fr 1fr}}
 @media (max-width:520px){footer{grid-template-columns:1fr}}
+
+/* manual theme toggle: [data-theme] beats the prefers-color-scheme block above */
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0A1319;--surface:#111D26;--ink:#E8EEF3;--muted:#92A3B1;--line:#1F3140;--line-strong:#2D4456;--brand:#3FB8B2;--brand-hover:#5CCBC5;--on-brand:#04201F;--brand-soft:#123436;--accent:#F2B13A;--on-accent:#2A1C00;--ok:#5BD08C;--ok-soft:#10361F;--warn:#F3B44B;--warn-soft:#3A2907;--bad:#FF8F86;--bad-soft:#42171A;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25)}
+:root[data-theme="light"]{color-scheme:light;--bg:#F5F7F9;--surface:#FFFFFF;--ink:#0F1F2E;--muted:#58697A;--line:#E0E6EC;--line-strong:#C9D3DC;--brand:#0B5D5A;--brand-hover:#094B49;--on-brand:#FFFFFF;--brand-soft:#E4F2F1;--accent:#E8A317;--on-accent:#2A1C00;--ok:#17723F;--ok-soft:#E0F3E8;--warn:#8F5600;--warn-soft:#FDF0D5;--bad:#B3261E;--bad-soft:#FBE4E2;--shadow:0 1px 2px rgba(15,31,46,.05),0 4px 16px rgba(15,31,46,.05)}
+/* courier chips + shared-task highlight + report reasons */
+.cbadge{display:inline-flex;align-items:center;gap:4px;background:var(--brand-soft);color:var(--brand);border-radius:99px;padding:1px 9px;font-size:.78rem;font-weight:600}
+.cbadge.gold{background:var(--warn-soft);color:var(--warn)}
+.cbadge .ic{width:14px;height:14px}
+.cchips{display:inline-flex;gap:4px;flex-wrap:wrap;vertical-align:middle;margin-left:2px}
+.order.flash{outline:3px solid var(--accent);outline-offset:2px}
+.reasons{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.reason{position:relative;cursor:pointer}
+.reason input{position:absolute;opacity:0;width:1px;height:1px}
+.reason span{display:inline-block;border:1px solid var(--line-strong);border-radius:99px;padding:6px 12px;font-size:.85rem;font-weight:600;color:var(--muted);background:var(--surface)}
+.reason input:checked+span{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.reason input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}

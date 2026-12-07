@@ -49,6 +49,18 @@ const durFmt = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min
 const SUPPORT_PHONE = '2340000000000'; /* TODO: put the NileDash support number here, e.g. 2348012345678 */
 const intl = p => { p = String(p||'').replace(/\D/g,''); return p.startsWith('0') ? '234' + p.slice(1) : p; };
 const waLink = (p, t) => 'https://wa.me/' + intl(p) + (t ? '?text=' + encodeURIComponent(t) : '');
+/* manual theme (dark/light) on top of the CSS-variable palettes */
+function getTheme(){ try{ const t = localStorage.getItem('lazynile_theme'); if(t === 'dark' || t === 'light') return t; }catch(_){} return (typeof window !== 'undefined' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
+function applyTheme(t, save){
+  document.documentElement.dataset.theme = t;
+  if(save !== false){ try{ localStorage.setItem('lazynile_theme', t); }catch(_){} }
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.content = t === 'dark' ? '#0A1319' : '#0B5D5A');
+}
+function toggleTheme(){ const t = getTheme() === 'dark' ? 'light' : 'dark'; applyTheme(t); return t; }
+try{ applyTheme(getTheme(), false); }catch(_){}
+/* shareable deep link to a task on the board + WhatsApp share text */
+function taskLink(o){ return location.origin + BASE + '/board?task=' + o.id; }
+function taskShareText(o){ return 'NileDash task: ' + o.item + '\n' + o.from + ' \u2192 ' + o.to + (o.room ? ', ' + o.room : '') + '\nFee: ' + naira(o.fee) + (o.urgent ? ' \u00b7 URGENT' : '') + '\nCan you help? Open it here: ' + taskLink(o); }
 const QUICK = {runner:["I'm at the vendor",'On my way','Outside','Item unavailable'], customer:["I'm coming down",'Please wait','Thank you']};
 const naira = n => '₦' + Math.round(n).toLocaleString('en-NG');
 const $ = (s, r=document) => r.querySelector(s);
