@@ -270,13 +270,13 @@ function watchUsers(){
   f(); window.addEventListener('storage', () => { f(); notify(); });
 }
 const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', referredBy:u.referredBy || ''});
-function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); startShared(); onAuth(); }
+function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); lsSet('lazynile_me_cache', ME); startShared(); onAuth(); }
 async function refreshMe(){
   if(!ME) return;
   try{
     const u = await getUser(ME.username); if(!u) return;
     if(u.suspended){ signOut(); return; }
-    const n = meFrom(u); if(JSON.stringify(n) !== JSON.stringify(ME)){ const rc = n.role !== ME.role; ME = n; if(rc) startShared(); notify(); }
+    const n = meFrom(u); if(JSON.stringify(n) !== JSON.stringify(ME)){ const rc = n.role !== ME.role; ME = n; lsSet('lazynile_me_cache', n); if(rc) startShared(); notify(); }
   }catch(e){}
 }
 async function doLogin(username, pw){
@@ -318,13 +318,18 @@ async function createAccount(d, role){
   try{ S.lastRecovery = await setupRecovery(un, d.password); }catch(_){ S.lastRecovery = null; }
   setMe({username:un, ...prof, role});
 }
-function signOut(){ if(auth) auth.signOut().catch(() => {}); stopShared(); ME = null; lsSet(SESSION_KEY, null); onAuth(); toast('Logged out'); }
+function signOut(){ if(auth) auth.signOut().catch(() => {}); stopShared(); ME = null; lsSet(SESSION_KEY, null); lsSet('lazynile_me_cache', null); onAuth(); toast('Logged out'); }
 async function restoreSession(){
+  const su = lsGet(SESSION_KEY, null), cm = lsGet('lazynile_me_cache', null);
+  if(su && cm && cm.username === su){ ME = cm; startShared(); verifySession(); return; }
+  await verifySession();
+}
+async function verifySession(){
   if(auth){
-    try{ const au = await new Promise(r => { const off = auth.onAuthStateChanged(x => { off(); r(x); }); }); if(au){ const u = await getUser(unFromEmail(au.email)); if(u && !u.suspended) setMe(u); else await auth.signOut(); } }catch(e){}
+    try{ const au = await new Promise(r => { const off = auth.onAuthStateChanged(x => { off(); r(x); }); }); if(au){ const u = await getUser(unFromEmail(au.email)); if(u && !u.suspended) setMe(u); else if(ME && ME.username === unFromEmail(au.email)) signOut(); } else if(ME) signOut(); }catch(e){}
     return;
   }
-  try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u && !u.suspended) setMe(u); } }catch(e){}
+  try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u && !u.suspended) setMe(u); else if(u && u.suspended && ME && ME.username === su) signOut(); } }catch(e){}
 }
 const chatSubs = new Set();
 const chatKey = oid => 'lazynile_chat_' + oid;

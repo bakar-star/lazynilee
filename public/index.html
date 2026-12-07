@@ -65,10 +65,6 @@ function afterRender(ch){
   const app = $('#app');
   if(ch){
     app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 8)));
-    if(!matchMedia('(prefers-reduced-motion:reduce)').matches) app.querySelectorAll('[data-count]').forEach(el => {
-      const to = +el.dataset.count; if(!to) return; const t0 = performance.now();
-      const f = t => { const p = Math.min(1, (t - t0) / 900); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if(p < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
-    });
   }
   if('IntersectionObserver' in window){
     const io = new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ e.target.classList.add('in'); REVEALED.add(e.target.classList[0]); io.unobserve(e.target); } }), {threshold:.3});
@@ -1361,7 +1357,7 @@ function render(){
   markNav();
   updateCount(); expiryReminders();
   app.onclick = app.onsubmit = null;
-  const changed = r !== LASTR; LASTR = r; if(changed && ME) refreshMe(); app.classList.remove('enter'); void app.offsetWidth; if(changed) app.classList.add('enter');
+  const changed = r !== LASTR; LASTR = r; if(changed && ME) refreshMe(); 
   const [v, b] = views[r];
   const full = r === 'home' || r === 'help';
   app.innerHTML = (S.announce ? `<p class="note banner" role="status">${ico('megaphone')}<span>${esc(S.announce)}</span></p>` : '') + v() + (full ? footerHTML() : `<footer class="mini"><span>© ${new Date().getFullYear()} NileDash</span><a href="#help">Help, terms and privacy</a></footer>`);
@@ -1395,8 +1391,12 @@ $('#app').addEventListener('click', () => { if('Notification' in window && Notif
 subs.add(() => {
   const r = route();
   if(r === 'order' || r === 'account' || r === 'login' || r === 'signup'){ updateCount(); return; }
-  if(document.activeElement && document.activeElement.closest('[data-acc-form],[data-keep],#bqForm')){ updateCount(); return; }
+  if(document.hidden){ updateCount(); return; }
+  const ae = document.activeElement;
+  if(ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '') || (ae.closest && ae.closest('[data-acc-form],[data-keep],#bqForm')))){ updateCount(); return; }
+  const y = window.scrollY || 0;
   render();
+  if(window.scrollY !== y) window.scrollTo(0, y);
 });
 const NUDGED = new Set();
 function nudgeUrgent(){
