@@ -1,5 +1,6 @@
 const BASE_FEE = 1000, CUT = 0.4;
-const EXPIRE_MS = 30*60000;        
+const EXPIRE_MS = 30*60000;
+const ONLINE_STALE_MS = 15*60000;        
 const BUMP_FEE = 300;              
 const BUMP_AFTER_MS = 10*60000;    
 const URGENT_NUDGE_MS = 8*60000;   
@@ -56,7 +57,7 @@ const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
-const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, presence: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let db = null, auth = null, WANT_USERS = false;
@@ -206,6 +207,8 @@ function startShared(){
   add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, dataErr));
   add(db.doc('settings/promo').onSnapshot(s => { S.promoCodesPrivate = ((s.data() || {}).promoCodes) || {}; S.promoCodes = {...(S.promoCodesMain || {}), ...S.promoCodesPrivate}; notify(); }, dataErr));
   add(db.collection('stats').onSnapshot(s => { S.stats = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
+  add(db.collection('presence').onSnapshot(s => { S.presence = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
+  setOnline(isOnline(ME.username));
   const loadContacts = q => q.onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data(); }); notify(); }, dataErr);
   const loadSupport = q => q.onSnapshot(s => { S.support = s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => b.at - a.at); notify(); }, dataErr);
   if(ME.role === 'admin'){
@@ -221,8 +224,9 @@ function startShared(){
     add(db.doc('private/' + ME.username).onSnapshot(s => { S.private = {[ME.username]: s.exists ? s.data() : {}}; if(ME && s.exists && s.data().matric) ME.matric = s.data().matric; notify(); }, dataErr));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; } }
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; S.presence = {}; } }
 if(typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if(!document.hidden && ME){ refreshMe(); notify(); } });
+if(typeof setInterval !== 'undefined') setInterval(() => { if(ME && isOnline(ME.username) && (typeof document === 'undefined' || !document.hidden)) setOnline(true); }, 5 * 60000);
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
 async function copy(text, label){
   try{ await navigator.clipboard.writeText(text); toast(label || 'Copied'); return true; }
@@ -359,6 +363,31 @@ const QUEUE = [];
 async function flushQueue(){ while(QUEUE.length){ try{ await chatSend(QUEUE[0]); QUEUE.shift(); }catch(e){ return; } } }
 window.addEventListener('online', () => { toast('Back online'); flushQueue(); });
 window.addEventListener('offline', () => toast("You're offline. Messages will send when you reconnect."));
+function weekKey(ts){
+  const d = new Date(ts), day = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - day + 3);
+  const first = new Date(Date.UTC(d.getUTCFullYear(), 0, 4)), fd = (first.getUTCDay() + 6) % 7;
+  first.setUTCDate(first.getUTCDate() - fd + 3);
+  return d.getUTCFullYear() + '-W' + String(1 + Math.round((d - first) / 6048e5)).padStart(2, '0');
+}
+function presenceOf(uid){ if(db) return (S.presence || {})[uid] || null; return lsGet('lazynile_presence', {})[uid] || null; }
+function isOnline(uid){ const p = presenceOf(uid); if(p) return !!p.online && Date.now() - (p.at || 0) < ONLINE_STALE_MS; return ME && uid === ME.username ? lsGet('lazynile_online_' + uid, true) !== false : false; }
+function onlineCourierCount(){ const m = db ? (S.presence || {}) : lsGet('lazynile_presence', {}), now = Date.now(); return Object.values(m).filter(p => p && p.role === 'runner' && p.online && now - (p.at || 0) < ONLINE_STALE_MS).length; }
+async function setOnline(v){
+  if(!ME) return;
+  const p = {online:!!v, at:Date.now(), role:ME.role, name:ME.name};
+  lsSet('lazynile_online_' + ME.username, !!v);
+  if(db){ if(!S.presence) S.presence = {}; S.presence[ME.username] = p; try{ await db.doc('presence/' + ME.username).set(p, {merge:true}); }catch(_){} notify(); }
+  else { const m = lsGet('lazynile_presence', {}); m[ME.username] = p; lsSet('lazynile_presence', m); notify(); }
+}
+const etaDue = o => (o && o.etaMins && o.etaAt) ? o.etaAt + o.etaMins * 60000 : 0;
+function etaText(o){
+  const due = etaDue(o);
+  if(!due) return (o && o.runner && o.runner.eta) || '';
+  const left = Math.ceil((due - Date.now()) / 60000);
+  if(left > 0) return 'in ~' + left + ' min (' + new Date(due).toLocaleTimeString('en-NG', {hour:'numeric', minute:'2-digit'}) + ')';
+  return left === 0 ? 'due now' : (-left) + ' min overdue';
+}
 function badgeOf(n){ return n >= 50 ? ico('trophy') + '50+ deliveries' : n >= 25 ? ico('medal') + '25 deliveries' : n >= 5 ? ico('bike') + '5 deliveries' : ''; }
 async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'NileDash', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
 const phoneVisible = (o, u) => !!(u && o && (o.uid === u.username || (o.runner && o.runner.uid === u.username && o.status === 'bought')));
@@ -416,9 +445,12 @@ async function setSupportStatus(id, status, reply){
 function statsOf(uid){ return (db ? S.stats : lsGet('lazynile_stats', {}))[uid] || null; }
 function doneCountOf(uid){ const st = statsOf(uid); if(st) return st.done || 0; return S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === uid).length; }
 async function bumpDoneStat(){
-  if(db){ await db.doc('stats/' + ME.username).set({name:ME.name, done: firebase.firestore.FieldValue.increment(1)}, {merge:true}); return; }
+  const wk = weekKey(Date.now());
+  if(db){ const st = statsOf(ME.username), same = st && st.weekKey === wk; await db.doc('stats/' + ME.username).set({name:ME.name, done: firebase.firestore.FieldValue.increment(1), weekKey:wk, weekDone: same ? firebase.firestore.FieldValue.increment(1) : 1}, {merge:true}); return; }
   const m = lsGet('lazynile_stats', {}), c = m[ME.username] || {name:ME.name, done:0, ratingSum:0, ratingCount:0};
-  c.done++; c.name = ME.name; m[ME.username] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
+  c.done++; c.name = ME.name;
+  if(c.weekKey === wk) c.weekDone = (c.weekDone || 0) + 1; else { c.weekKey = wk; c.weekDone = 1; }
+  m[ME.username] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
 }
 async function bumpRatingStat(uid, name, stars, oid){
   if(!uid) return;
