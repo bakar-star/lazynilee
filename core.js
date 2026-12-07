@@ -1,21 +1,21 @@
 /* LaZy Nile shared code: used by index.html and admin.html */
 const BASE_FEE = 1000, CUT = 0.4;
 /* ---- tunable rules (change here) ---- */
-const EXPIRE_MS = 30*60000;        /* open orders expire after 30 min with no runner */
+const EXPIRE_MS = 30*60000;        /* open orders expire after 30 min with no courier */
 const BUMP_FEE = 300;              /* "repost with +N" */
 const BUMP_AFTER_MS = 10*60000;    /* customer can bump a still-open order after this */
-const URGENT_NUDGE_MS = 8*60000;   /* urgent orders still open after this get pushed to runners */
-const SETTLE_DAYS = 2;             /* runners should settle LaZy's 40% within this many days */
+const URGENT_NUDGE_MS = 8*60000;   /* urgent orders still open after this get pushed to couriers */
+const SETTLE_DAYS = 2;             /* couriers should settle LaZy's 40% within this many days */
 const STRIKE_WARN = 3;             /* cancellations + no-shows before the admin sees a red flag */
 const ORDER_WINDOW_DAYS = 90;      /* Firestore: every signed-in user live-loads orders created in this window (fewer reads) plus all of their own */
-const REQUIRE_PRICE_CONFIRM = true;  /* true = runner must send an item price and the customer must confirm it before "Item bought" */
-const REQUIRE_VERIFIED = false;    /* true = runners must be admin-verified (matric checked) before accepting */
+const REQUIRE_PRICE_CONFIRM = true;  /* true = courier must send an item price and the customer must confirm it before "Item bought" */
+const REQUIRE_VERIFIED = false;    /* true = couriers must be admin-verified (matric checked) before accepting */
 const HOSTELS = ['Lake Victoria','Lake Tana','White Nile','Nile Delta','Shebelle','Mississippi','Black Volta','Limpopo','Congo','Niger','Zambezi','Ubangi','Lake Chad','Boys hostel'];
 const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],
   'Around campus':['Car park','Mini mart','Front of hostel','Opposite hostel','Print shop (boys hostel)','Agnizo laundry','Other']
 };
-const STATUS = {open:'Waiting for a runner',expired:'Expired, no runner',taken:'Runner accepted',bought:'Item bought, on the way',done:'Delivered',cancelled:'Cancelled'};
+const STATUS = {open:'Waiting for a courier',expired:'Expired, no courier',taken:'Courier accepted',bought:'Item bought, on the way',done:'Delivered',cancelled:'Cancelled'};
 const BI = {open:'clock',expired:'timer',taken:'user-check',bought:'shopping-bag',done:'circle-check',cancelled:'circle-x'};
 const bdg = s => `<span class="badge b-${s}">${ico(BI[s])}${STATUS[s]}</span>`;
 
@@ -25,7 +25,7 @@ const isExpired = o => !!o && o.status === 'open' && Date.now() - waitStart(o) >
 const ostat = o => isExpired(o) ? 'expired' : o.status;
 const waitedMs = o => Math.max(0, Date.now() - (o.bumpedAt || o.createdAt || 0));
 const minsLeft = o => Math.max(0, Math.ceil((waitStart(o) + EXPIRE_MS - Date.now()) / 60000));
-/* a future-scheduled errand only reaches the board shortly before its time, so
+/* a future-scheduled task only reaches the board shortly before its time, so
    "schedule for later" actually holds the order instead of exposing it now */
 const DUE_LEAD_MS = 10*60000;
 const isDue = o => { const t = o && o.when ? (new Date(o.when).getTime() || 0) : 0; return !t || t - Date.now() <= DUE_LEAD_MS; };
@@ -33,12 +33,12 @@ const isDue = o => { const t = o && o.when ? (new Date(o.when).getTime() || 0) :
 /* ---------- "inside the hostel" gate (safety rule from the FAQ) ---------- */
 const FEMALE_HOSTELS = HOSTELS.filter(h => h !== 'Boys hostel');
 const insideFemale = o => !!(o && o.inside && FEMALE_HOSTELS.includes(o.to));
-/* a runner qualifies only if they said they are female AND an admin approved them */
+/* a courier qualifies only if they said they are female AND an admin approved them */
 const eligibleInside = u => !!(u && u.gender === 'female' && u.femaleStatus === 'approved');
 const canTake = (o, u) => !insideFemale(o) || eligibleInside(u);
 const openForRunners = () => S.orders.filter(o => o.status === 'open' && isDue(o) && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
 
-/* ---------- runner accountability ---------- */
+/* ---------- courier accountability ---------- */
 function strikesOf(uid){
   let cancels = 0, noshows = 0;
   S.orders.forEach(o => (o.dropLog || []).forEach(d => { if(d.uid === uid){ d.type === 'noshow' ? noshows++ : cancels++; } }));
@@ -74,7 +74,7 @@ async function putOrder(o){
   local.patch({orders: S.orders}); notify();
 }
 /* update an order from a FRESH read inside a transaction, so concurrent edits
-   (customer confirms price while runner marks bought, bump vs claim, ...) can't
+   (customer confirms price while courier marks bought, bump vs claim, ...) can't
    silently clobber each other with a stale whole-doc overwrite. The mutator gets
    the current doc and returns the next one; throwing inside it aborts the write.
    (claimOrder below already worked this way; this generalizes it.) */
@@ -357,9 +357,9 @@ window.addEventListener('offline', () => toast("You're offline. Messages will se
 function badgeOf(n){ return n >= 50 ? ico('trophy') + '50+ deliveries' : n >= 25 ? ico('medal') + '25 deliveries' : n >= 5 ? ico('bike') + '5 deliveries' : ''; }
 async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'LaZy Nile', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
 
-/* ---------- privacy: customer phone is only visible to the runner while the item is bought and on the way ---------- */
+/* ---------- privacy: customer phone is only visible to the courier while the item is bought and on the way ---------- */
 const phoneVisible = (o, u) => !!(u && o && (o.uid === u.username || (o.runner && o.runner.uid === u.username && o.status === 'bought')));
-/* ---------- customers are rated by runners too ---------- */
+/* ---------- customers are rated by couriers too ---------- */
 function custRatingOf(uid){ const r = S.orders.filter(o => o.uid === uid && o.custReview); return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.custReview.stars, 0) / r.length} : {n:0, avg:0}; }
 /* ---------- report cases ---------- */
 const CASE = {open:'Open', investigating:'Investigating', refunded:'Refunded', closed:'Closed'};
@@ -386,7 +386,7 @@ const avHTML = (name, src, cls = '') => `<span class="av ${cls}">${src && String
 /* ---------- Firebase Auth: usernames are mapped to a private email-style login ---------- */
 const EMAIL_DOMAIN = '@lazynile.app';
 const unFromEmail = e => String(e || '').split('@')[0];
-/* ---------- customer phone lives in contacts/{orderId}; Firestore rules only release it to the runner while the item is bought ---------- */
+/* ---------- customer phone lives in contacts/{orderId}; Firestore rules only release it to the courier while the item is bought ---------- */
 async function putContact(oid, c){
   if(db) await db.doc('contacts/' + oid).set(c);
   else { const a = lsGet('lazynile_contacts', {}); a[oid] = c; lsSet('lazynile_contacts', a); }
@@ -441,7 +441,7 @@ function osmEmbed(lat, lng){
   return 'https://www.openstreetmap.org/export/embed.html?bbox=' + (lng-d) + '%2C' + (lat-d) + '%2C' + (lng+d) + '%2C' + (lat+d) + '&layer=mapnik&marker=' + lat + '%2C' + lng;
 }
 
-/* ---------- group errands: fee split maths ---------- */
+/* ---------- group tasks: fee split maths ---------- */
 function groupShare(o){
   const members = (o && o.groupMembers) || [];
   const payable = Math.max(0, (o ? o.fee : 0) - (o && o.promoDiscount ? o.promoDiscount : 0));
@@ -450,7 +450,7 @@ function groupShare(o){
 
 /* ---------- promo codes ---------- */
 /* codeObj: {pct, maxUses, uses?, active, expiresAt}; redemptions counted from orders by the caller.
-   The discount comes off the fee the CUSTOMER pays; the runner still earns the full fee
+   The discount comes off the fee the CUSTOMER pays; the courier still earns the full fee
    (the platform absorbs it), so `cut` stays based on o.fee. Returns null when not usable. */
 function promoDiscount(codeObj, fee, redemptions, now){
   if(!codeObj || codeObj.active === false) return null;
@@ -476,10 +476,10 @@ function deriveNotifs(me, orders, settled, now){
   (orders || []).forEach(o => {
     const mine = o.uid === me.username, myRun = !!(o.runner && o.runner.uid === me.username);
     if(mine){
-      if(o.takenAt && o.runner) out.push({key:'accepted:' + o.id + ':' + o.takenAt, at:o.takenAt, type:'accepted', oid:o.id, title:'Runner accepted your errand', body:(o.runner.name || 'A runner') + ' is on the way to ' + o.from + (o.runner.eta ? ' · ETA ' + o.runner.eta : '')});
+      if(o.takenAt && o.runner) out.push({key:'accepted:' + o.id + ':' + o.takenAt, at:o.takenAt, type:'accepted', oid:o.id, title:'Courier accepted your task', body:(o.runner.name || 'A courier') + ' is on the way to ' + o.from + (o.runner.eta ? ' · ETA ' + o.runner.eta : '')});
       if(o.price && o.price.confirmedAt) out.push({key:'priceok:' + o.id + ':' + o.price.confirmedAt, at:o.price.confirmedAt, type:'price', oid:o.id, title:'Price confirmed', body:'You confirmed ' + naira(o.price.amount) + ' for ' + o.item});
-      if(o.boughtAt) out.push({key:'bought:' + o.id + ':' + o.boughtAt, at:o.boughtAt, type:'bought', oid:o.id, title:'Item bought', body:(o.runner ? o.runner.name : 'Your runner') + ' is on the way to you with ' + o.item});
-      if(o.doneAt) out.push({key:'done:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'done', oid:o.id, title:'Delivered', body:o.item + ' was delivered' + (o.review ? '' : ' — leave your runner a review')});
+      if(o.boughtAt) out.push({key:'bought:' + o.id + ':' + o.boughtAt, at:o.boughtAt, type:'bought', oid:o.id, title:'Item bought', body:(o.runner ? o.runner.name : 'Your courier') + ' is on the way to you with ' + o.item});
+      if(o.doneAt) out.push({key:'done:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'done', oid:o.id, title:'Delivered', body:o.item + ' was delivered' + (o.review ? '' : ' — leave your courier a review')});
       (o.reports || []).forEach((r, i) => {
         if(r.by !== me.username) return;
         const h = (r.history || []).filter(x => x.by !== me.username).pop();
@@ -490,10 +490,10 @@ function deriveNotifs(me, orders, settled, now){
       if(o.price && o.price.at && !o.price.confirmedAt && o.status === 'taken') out.push({key:'pricewait:' + o.id + ':' + o.price.msgId, at:o.price.at, type:'pricewait', oid:o.id, title:'Waiting for price confirmation', body:'You sent ' + naira(o.price.amount) + ' for ' + o.item});
       if(o.paid && o.paid.at && !o.received) out.push({key:'paid:' + o.id + ':' + o.paid.at, at:o.paid.at, type:'paid', oid:o.id, title:'Customer paid', body:'Confirm receipt for ' + o.item + ' when the money lands'});
       if(o.status === 'done' && o.doneAt && cutFor(o) > 0 && !settled[o.id]) out.push({key:'settle:' + o.id + ':' + o.doneAt, at:o.doneAt, type:'settle', oid:o.id, title:'Settlement due', body:'You owe LaZy Nile ' + naira(cutFor(o)) + ' for ' + o.item});
-      if(o.status === 'open') {} /* runner can't be runner of an open order */
+      if(o.status === 'open') {} /* courier can't be courier of an open order */
     }
     if(!mine && !myRun && o.status === 'open' && o.urgent && isDue(o) && !isExpired(o) && canTake(o, me) && waitedMs(o) >= URGENT_NUDGE_MS && (mySpots.has(o.from) || (o.from2 && mySpots.has(o.from2))))
-      out.push({key:'urgent:' + o.id + ':' + (o.bumpedAt || o.createdAt || 0), at:o.bumpedAt || o.createdAt || 0, type:'urgent', oid:o.id, title:'Urgent errand waiting', body:o.item + ' · ' + o.from + ' → ' + o.to});
+      out.push({key:'urgent:' + o.id + ':' + (o.bumpedAt || o.createdAt || 0), at:o.bumpedAt || o.createdAt || 0, type:'urgent', oid:o.id, title:'Urgent task waiting', body:o.item + ' · ' + o.from + ' → ' + o.to});
   });
   return out.sort((a, b) => b.at - a.at).slice(0, 50);
 }

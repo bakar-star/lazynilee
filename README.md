@@ -1,6 +1,6 @@
 # LaZy Nile
 
-Static campus-errand web app (`index.html` + `admin.html`, shared `core.js`/`icons.js`/`styles.css`)
+Static campus-task web app (`index.html` + `admin.html`, shared `core.js`/`icons.js`/`styles.css`)
 backed by Firebase Auth + Cloud Firestore. Deployed on GitHub Pages from `main`.
 
 ## Firebase setup checklist
@@ -35,8 +35,8 @@ verified/suspended flags), admin-only settings/settlements/audit reads,
 participant-only chat + contacts, and order updates limited to operational fields
 with the 40% cut immutable after delivery.
 
-**Known residual exposure:** order documents contain runner phone/bank details and
-the handover PIN, and every signed-in user loads recent orders (runner board).
+**Known residual exposure:** order documents contain courier phone/bank details and
+the handover PIN, and every signed-in user loads recent orders (courier board).
 The UI only reveals these to participants, but the data is in each user's snapshot.
 Closing this properly means moving those fields to a participant-only subcollection
 (like `contacts`) — a follow-up refactor, not done yet.
@@ -57,39 +57,39 @@ traffic. Icons live in `icons/` (192/512, maskable, Apple touch, SVG favicon).
 If you change the precache list or strategy, bump `CACHE_VERSION` in `sw.js`.
 
 Note: browser notifications still only fire while the app is open — there is no
-push backend (no FCM/server), so "runners are being notified" means in-app only.
+push backend (no FCM/server), so "couriers are being notified" means in-app only.
 
 ## Features (feature batch)
 
 - **Notification inbox** (`#inbox`, bell in the header with unread badge):
   events are derived client-side from live order data (`deriveNotifs` in
   `core.js`) — acceptances, price confirmations, "item bought", deliveries,
-  report updates, settlement due, urgent errands waiting on your pickup
+  report updates, settlement due, urgent tasks waiting on your pickup
   spots. Read state is per-browser. No extra collection or server needed.
 - **Board search & filters**: text search (item/spot/name/room/notes),
   minimum fee, and sort (best route / fee high→low / fee low→high / newest)
-  on the runner board.
+  on the courier board.
 - **Payout account on profile**: bank/account saved to the user doc at
   signup-accept time and editable on the Account page (was browser-local only).
 - **Privacy self-service** (Account page): "Download my data" exports profile
   (password hash/salt stripped), orders, posts and your chat messages as JSON.
-  "Delete my account" cancels your open errands, deletes the profile and the
+  "Delete my account" cancels your open tasks, deletes the profile and the
   Auth user. Publish the updated `firestore.rules` for the delete to be allowed.
 - **Location sharing (lite)**: "Share my location" chip in chat shows an
   OpenStreetMap embed and drops a Google Maps link into the chat. Nothing is
   stored. (A live moving map would need a presence backend — later.)
-- **Group errands (lite)**: requesters can open an errand for sharing;
+- **Group tasks (lite)**: requesters can open a task for sharing;
   friends tap **Join group** on the board and the fee is split equally
-  (shown on the card; each person pays their share directly to the runner).
+  (shown on the card; each person pays their share directly to the courier).
   A "Share invite" button copies a WhatsApp-ready message.
 - **Popular items (lite)**: the request form suggests your most-ordered
-  items (derived from real orders) — tap to fill the item in. Runners don't
+  items (derived from real orders) — tap to fill the item in. Couriers don't
   manage menus; this is the demand-driven version.
 - **Referral codes + promo codes (lite)**: every account has an invite link
   (`?ref=<username>`, captured at signup; count on the Account page). Admins
   create percentage-off promo codes in `admin.html` (max uses / expiry);
   customers apply them on the request form. The discount comes off the
-  customer's fee; the runner still earns the full fee (platform absorbs it).
+  customer's fee; the courier still earns the full fee (platform absorbs it).
 
 Note: there is deliberately **no Cloud Functions code** in this repo.
 Functions require the Blaze (pay-as-you-go) plan, and everything the site
