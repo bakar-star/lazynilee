@@ -13,7 +13,7 @@ const REQUIRE_VERIFIED = false;    /* true = couriers must be admin-verified (ma
 const HOSTELS = ['Lake Victoria','Lake Tana','White Nile','Nile Delta','Shebelle','Mississippi','Black Volta','Limpopo','Congo','Niger','Zambezi','Ubangi','Lake Chad','Boys hostel'];
 const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],
-  'Around campus':['Car park','Mini mart','Front of hostel','Opposite hostel','Print shop (boys hostel)','Agnizo laundry','Other']
+  'Around campus':['Niger','Congo','Ubangi','Limpopo','Car park','Mini mart','Other']
 };
 const STATUS = {open:'Waiting for a courier',expired:'Expired, no courier',taken:'Courier accepted',bought:'Item bought, on the way',done:'Delivered',cancelled:'Cancelled'};
 const BI = {open:'clock',expired:'timer',taken:'user-check',bought:'shopping-bag',done:'circle-check',cancelled:'circle-x'};
