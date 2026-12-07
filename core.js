@@ -256,7 +256,7 @@ function watchUsers(){
   const f = () => { const all = lsGet('lazynile_users', {}); S.users = Object.entries(all).map(([k,v]) => ({...v, username:k})); };
   f(); window.addEventListener('storage', () => { f(); notify(); });
 }
-const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', email:u.email || '', referredBy:u.referredBy || ''});
+const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', referredBy:u.referredBy || ''});
 function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); startShared(); onAuth(); }
 /* pull the latest flags (admin approvals, suspension) into the open session */
 async function refreshMe(){
@@ -286,14 +286,12 @@ async function createAccount(d, role){
   const un = d.username.trim().toLowerCase();
   if(!d.name.trim()) throw new Error('Enter your full name.');
   if(!/^[0-9+\s-]{7,16}$/.test(d.phone.trim())) throw new Error('Enter a valid phone number.');
-  if(d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email.trim())) throw new Error('Enter a valid email address, or leave it blank.');
   if(!/^[a-z0-9_.-]{3,24}$/.test(un)) throw new Error('Username must be 3 to 24 letters, numbers, dots, dashes or underscores.');
   if(role !== 'admin' && !['female','male'].includes(d.gender)) throw new Error('Select your gender. It is used to keep female hostels safe.');
   if(d.password.length < 6) throw new Error('Password must be at least 6 characters.');
   if(d.password !== d.confirm) throw new Error('The two passwords do not match.');
   if(!auth && await getUser(un)) throw new Error('That username is taken. Try another.');
   const prof = {name:d.name.trim(), phone:d.phone.trim(), gender: d.gender || '', avatar: d.avatar || '', createdAt: Date.now()};
-  if(d.email && d.email.trim()) prof.email = d.email.trim(); /* optional real email — used only for delivery-receipt emails */
   const refBy = String(lsGet('lazynile_ref', '') || '').toLowerCase(); /* ?ref=<username> invite link captured on landing */
   if(/^[a-z0-9_.-]{3,24}$/.test(refBy) && refBy !== un) prof.referredBy = refBy;
   if(auth){
