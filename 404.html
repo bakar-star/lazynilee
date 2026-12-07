@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NileDash — Campus tasks</title>
+<script>
+/* GitHub Pages has no SPA fallback: unknown paths land here. Bounce back to
+   the app shell with the wanted path in ?p=..., which index.html restores
+   into a clean path (/board, /chat/<id>...) via history.replaceState.
+   On Firebase Hosting the ** rewrite serves index.html directly, so this
+   file is never used there. */
+(function () {
+  var p = location.pathname;
+  var base = (p === '/lazynilee' || p.indexOf('/lazynilee/') === 0) ? '/lazynilee' : '';
+  var rest = p.slice(base.length) || '/';
+  location.replace(base + '/?p=' + encodeURIComponent(rest));
+})();
+</script>
+</head>
+<body></body>
+</html>

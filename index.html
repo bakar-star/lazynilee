@@ -194,7 +194,7 @@ const PROTECTED = ['feed','order','orders','board','jobs','account','chats','das
 const ROLE_OF = {order:'requester', orders:'requester', board:'runner', jobs:'runner', earnings:'runner'};
 const modeKey = () => 'lazynile_mode_' + (ME ? ME.username : 'x');
 const MODE = () => ME ? lsGet(modeKey(), 'requester') : 'requester';
-function setMode(m){ lsSet(modeKey(), m); renderAuth(); location.hash === '#dashboard' ? render() : (location.hash = '#dashboard'); }
+function setMode(m){ lsSet(modeKey(), m); renderAuth(); route() === 'dashboard' ? render() : (location.hash = '#dashboard'); }
 function renderNav(){
   const m = MODE(), l = (r, t, x = '') => `<a href="#${r}" data-r="${r}">${ico(NAVI[r])}<span>${t}</span>${x}</a>`;
   $('#topnav').innerHTML = '<span class="nav-pill"></span>' + (!ME ? l('home','Home') + l('help','Help')
@@ -214,7 +214,7 @@ function renderAuth(){
 onAuth = () => { renderAuth(); updateTabbar(); };
 try{ const rf = new URLSearchParams(location.search).get('ref'); if(rf) lsSet('lazynile_ref', String(rf).toLowerCase().slice(0, 24)); }catch(_){}
 const goNext = () => { const n = S.next || 'feed'; S.next = null; location.hash = '#' + n; };
-function logout(){ PREFILL = null; closeChat(); closeReview(); signOut(); if(location.hash === '#home') render(); else location.hash = '#home'; }
+function logout(){ PREFILL = null; closeChat(); closeReview(); signOut(); if(route() === 'home' && !location.hash) render(); else location.hash = '#home'; }
 
 function viewLogin(){
   return '<div class="authhead">' + pageHead('Welcome back', 'Log in to NileDash', 'Log in to request tasks or pick up orders as a courier.') + '</div>' + `<div class="panel authpanel" style="max-width:520px"><form id="loginForm" novalidate>
@@ -626,7 +626,7 @@ function bindBoard(){
     if(t.dataset.spotgo){ SPOT = t.dataset.spotgo; if(route() === 'board') return render(); location.hash = '#board'; return; }
     if(t.dataset.join){ const o = get(t.dataset.join); if(!o || o.status !== 'open') return; if(o.uid === ME.username) return toast('This is your own task. Share the link so friends can join.'); if(o.groupMembers && o.groupMembers.includes(ME.username)) return toast('You are already in this group.'); const mem = [...(o.groupMembers || []), ME.username]; try{ await transactOrder(o.id, c => c.status !== 'open' ? (() => { throw new Error('gone'); })() : {...c, groupMembers:mem}); toast('Joined. The fee will be split equally.'); }catch(_){ toast('Could not join. It may have been taken.'); } return render(); }
     if(t.dataset.leave){ const o = get(t.dataset.leave); if(!o) return; const mem = (o.groupMembers || []).filter(u => u !== ME.username); try{ await transactOrder(o.id, c => ({...c, groupMembers:mem})); toast('Left the group.'); }catch(_){ toast('Could not leave. Try again.'); } return render(); }
-    if(t.dataset.group){ const o = get(t.dataset.group); if(!o) return; const g = groupShare(o); const names = (g.members || []).map(u => { const x = S.users.find(z => z.username === u); return x ? x.name : u; }); const msg = 'Join my NileDash group task! We split the fee for one trip.\nItem: ' + o.item + '\nFrom: ' + o.from + ' → ' + o.to + '\nFee: ' + naira(Math.max(0, o.fee - (o.promoDiscount || 0))) + ' split ' + g.count + ' ways ≈ ' + naira(g.perPerson) + ' each.\nAlready in: ' + [o.name, ...names].join(', ') + '\nOpen the app and tap Join on this task.'; if(!await copy(msg, 'Group invite copied')) toast('Could not copy. Try again.'); return; }
+    if(t.dataset.group){ const o = get(t.dataset.group); if(!o) return; const g = groupShare(o); const names = (g.members || []).map(u => { const x = S.users.find(z => z.username === u); return x ? x.name : u; }); const msg = 'Join my NileDash group task! We split the fee for one trip.\nItem: ' + o.item + '\nFrom: ' + o.from + ' → ' + o.to + '\nFee: ' + naira(Math.max(0, o.fee - (o.promoDiscount || 0))) + ' split ' + g.count + ' ways ≈ ' + naira(g.perPerson) + ' each.\nAlready in: ' + [o.name, ...names].join(', ') + '\nTap Join on this task: ' + location.origin + BASE + '/orders'; if(!await copy(msg, 'Group invite copied')) toast('Could not copy. Try again.'); return; }
     if(t.dataset.prof) return openProfile(t.dataset.prof);
     if(t.id === 'bq-clear'){ BQ.q = ''; BQ.minFee = ''; BQAPPLIED = null; return render(); }
     if(t.dataset.menuitem){ const it = t.dataset.menuitem; if(MODE() === 'runner'){ toast('Switch to Request mode to order this.'); return; } const f = $('#f-item'); if(f) f.value = it; const fs = $('#f-from'); if(fs) fs.value = 'Other'; const fs2 = $('#f-from2'); if(fs2) fs2.value = ''; toast('Item added. Pick the pickup spot and post.'); if(f) f.focus(); return; }
@@ -731,10 +731,13 @@ const I_MIC = ico('mic');
 const fmtSec = s => Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
 const clock = ts => new Date(ts).toLocaleTimeString('en-NG',{hour:'numeric',minute:'2-digit'});
 const canChat = o => !!(o && ME && o.runner && (o.uid === ME.username || o.runner.uid === ME.username));
-function openChat(oid){
+function openChat(oid, fromUrl){
   const o = S.orders.find(x => x.id === oid);
   if(!canChat(o)) return toast('Chat opens once a courier accepts.');
-  closeChat(); CHAT.oid = oid; CHAT.shown = new Set();
+  closeChat();
+  CHAT.returnTo = fromUrl ? (BASE + '/' + route()) : location.pathname;
+  CHAT.oid = oid; CHAT.shown = new Set();
+  if(!fromUrl) goPath('/chat/' + oid);
   const peer = o.uid === ME.username ? o.runner.name : o.name;
   const el = $('#chat'); showOv(el);
   el.innerHTML = `<div class="chat-back" data-chat-close></div>
@@ -752,12 +755,14 @@ function openChat(oid){
   if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) $('#cm-mic').hidden = true;
   markRead(oid); CHAT.unsub = chatWatch(oid, m => { drawMsgs(m); markRead(oid); });
 }
-function closeChat(anim){
+function closeChat(anim, fromPop){
   if(CHAT.unsub){ CHAT.unsub(); CHAT.unsub = null; }
   CHAT.cancelled = true;
   if(CHAT.rec && CHAT.rec.state !== 'inactive'){ try{ CHAT.rec.stop(); }catch(e){} }
   recCleanup(); CHAT.rec = null; CHAT.oid = null;
   const el = $('#chat'); if(el){ if(anim && !el.hidden){ hideOv(el); } else { el._tok = (el._tok || 0) + 1; el.classList.remove('closing'); el.hidden = true; el.innerHTML = ''; } }
+  if(!fromPop && CHAT.returnTo && pathSegs()[0] === 'chat') goPath(CHAT.returnTo, true);
+  CHAT.returnTo = null;
 }
 function drawMsgs(msgs){
   const list = $('#cm-list'); if(!list) return;
@@ -1137,8 +1142,29 @@ function updateTabbar(){
 
 /* ---------- router ---------- */
 const views = {feed:[viewFeed,bindFeed], home:[viewHome,bindHome], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,() => {}]};
-function route(){ const r = location.hash.slice(1); return views[r] ? r : 'home'; }
+function route(){ const s = pathSegs()[0]; return views[s] ? s : 'home'; }
 const SECTIONS = ['how','services','pricing','faq'];
+/* clean paths: legacy #links and the GitHub-Pages 404 redirect (?p=...) become
+   real paths (/board, /orders, /chat/<orderId>) in place, without a reload */
+let pendingChat = null;
+(function(){
+  try{
+    const pq = new URLSearchParams(location.search).get('p');
+    if(pq && pq.charAt(0) === '/') history.replaceState({}, '', BASE + pq);
+    else { const h = location.hash.slice(1); if(h && !SECTIONS.includes(h) && views[h]) history.replaceState({}, '', BASE + '/' + h); }
+  }catch(_){}
+  const segs = pathSegs();
+  if(segs[0] === 'chat' && segs[1]) pendingChat = segs[1];
+})();
+window.addEventListener('popstate', () => {
+  const h = location.hash.slice(1);
+  if(SECTIONS.includes(h) && route() === 'home'){ const el = document.getElementById(h); if(el){ el.scrollIntoView(); return; } }
+  const segs = pathSegs();
+  pendingChat = (segs[0] === 'chat' && segs[1]) ? segs[1] : null;
+  if(!pendingChat && CHAT.oid) closeChat(true, true);
+  window.scrollTo(0, 0); render();
+});
+subs.add(() => { if(pendingChat && ME && CHAT.oid !== pendingChat){ const o = S.orders.find(x => x.id === pendingChat); if(o && canChat(o)) openChat(pendingChat, true); else if(o) pendingChat = null; } });
 function updateCount(){ const uc = unreadCount(), ue = $('#unreadCount'); if(ue){ ue.hidden = !uc; ue.textContent = uc; bumpEl(ue, 'nu', uc); } const n = openForRunners().length, c = $('#openCount'); if(c){ c.hidden = !n; c.textContent = n; bumpEl(c, 'no', n); } const nn = ME ? unreadNotifs(deriveNotifs(ME, S.orders, S.settled)).length : 0, nc = $('#notifCount'); if(nc){ nc.hidden = !nn; nc.textContent = nn; bumpEl(nc, 'nn', nn); } updateTabbar(); }
 function render(){
   if(location.hash === '#history'){ location.replace('#orders'); return; }
@@ -1162,7 +1188,15 @@ function render(){
 }
 window.addEventListener('hashchange', () => {
   const h = location.hash.slice(1);
-  if(SECTIONS.includes(h)){ if(route() !== 'home' || !document.getElementById(h)) render(); const el = document.getElementById(h); el && el.scrollIntoView(); return; }
+  if(SECTIONS.includes(h)){
+    if(route() !== 'home'){ history.replaceState({}, '', BASE + '/home#' + h); render(); }
+    else if(!document.getElementById(h)) render();
+    const el = document.getElementById(h); el && el.scrollIntoView(); return;
+  }
+  /* page links still arrive as #name: swap the # for a clean path in place */
+  if(h && views[h]) history.replaceState({}, '', BASE + '/' + h);
+  pendingChat = null;
+  if(CHAT.oid) closeChat(true, true);
   window.scrollTo(0,0); render();
 });
 const SEEN = {};

@@ -391,6 +391,14 @@ const avHTML = (name, src, cls = '') => `<span class="av ${cls}">${src && String
 /* ---------- Firebase Auth: usernames are mapped to a private email-style login ---------- */
 const EMAIL_DOMAIN = '@lazynile.app';
 const unFromEmail = e => String(e || '').split('@')[0];
+/* clean-path URLs: /board, /orders, /chat/<orderId> ... (base prefix on
+   subpath hosts like GitHub Pages, where the app lives under /lazynilee) */
+const BASE = (() => { try{ const p = location.pathname; return (p === '/lazynilee' || p.startsWith('/lazynilee/')) ? '/lazynilee' : ''; }catch(_){ return ''; } })();
+function pathSegs(){ const p = location.pathname.slice(BASE.length).replace(/^\/+/, '').replace(/\/+$/, ''); return p ? p.split('/').filter(Boolean) : []; }
+function goPath(path, replace){
+  const url = BASE + (path.charAt(0) === '/' ? path : '/' + path);
+  if((location.pathname + location.search) !== url){ if(replace) history.replaceState({}, '', url); else history.pushState({}, '', url); }
+}
 /* ---------- customer phone lives in contacts/{orderId}; Firestore rules only release it to the courier while the item is bought ---------- */
 /* Sensitive per-task fields (phones, bank, handover PIN) live in the
    participants-only contacts/{orderId} record — never in the order document,
