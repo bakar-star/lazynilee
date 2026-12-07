@@ -203,10 +203,15 @@ function startShared(){
   add(db.collection('posts').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { S.posts = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
   add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, dataErr));
   add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, dataErr));
+  const loadContacts = q => q.onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data(); }); notify(); }, dataErr);
   if(ME.role === 'admin'){
     add(db.collection('audit').orderBy('at', 'desc').limit(200).onSnapshot(s => { S.audit = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
-    add(db.collection('contacts').onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data().phone; }); notify(); }, dataErr));
+    add(loadContacts(db.collection('contacts')));
     if(WANT_USERS) add(db.collection('users').onSnapshot(s => { S.users = s.docs.map(d => ({...d.data(), username:d.id})); notify(); }, dataErr));
+  } else {
+    /* participants-only contact records: my tasks as customer + tasks I run as courier */
+    add(loadContacts(db.collection('contacts').where('uid', '==', ME.username)));
+    add(loadContacts(db.collection('contacts').where('courierUid', '==', ME.username)));
   }
 }
 function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; } }
@@ -386,18 +391,59 @@ const avHTML = (name, src, cls = '') => `<span class="av ${cls}">${src && String
 /* ---------- Firebase Auth: usernames are mapped to a private email-style login ---------- */
 const EMAIL_DOMAIN = '@lazynile.app';
 const unFromEmail = e => String(e || '').split('@')[0];
-/* ---------- customer phone lives in contacts/{orderId}; Firestore rules only release it to the courier while the item is bought ---------- */
-async function putContact(oid, c){
-  if(db) await db.doc('contacts/' + oid).set(c);
-  else { const a = lsGet('lazynile_contacts', {}); a[oid] = c; lsSet('lazynile_contacts', a); }
-  S.contacts[oid] = c.phone;
+/* clean-path URLs: /board, /orders, /chat/<orderId> ... (base prefix on
+   subpath hosts like GitHub Pages, where the app lives under /lazynilee) */
+const BASE = (() => { try{ const p = location.pathname; return (p === '/lazynilee' || p.startsWith('/lazynilee/')) ? '/lazynilee' : ''; }catch(_){ return ''; } })();
+function pathSegs(){ const p = location.pathname.slice(BASE.length).replace(/^\/+/, '').replace(/\/+$/, ''); return p ? p.split('/').filter(Boolean) : []; }
+function goPath(path, replace){
+  const url = BASE + (path.charAt(0) === '/' ? path : '/' + path);
+  if((location.pathname + location.search) !== url){ if(replace) history.replaceState({}, '', url); else history.pushState({}, '', url); }
 }
-const phoneOf = o => (ME && o.uid === ME.username) ? ME.phone : (S.contacts[o.id] || (db ? '' : o.phone) || '');
+/* ---------- customer phone lives in contacts/{orderId}; Firestore rules only release it to the courier while the item is bought ---------- */
+/* Sensitive per-task fields (phones, bank, handover PIN) live in the
+   participants-only contacts/{orderId} record — never in the order document,
+   which every signed-in user can read. S.contacts[oid] = {uid, name, phone,
+   courierUid?, courierName?, courierPhone?, bank?, account?, accName?, pin?}. */
+async function putContact(oid, c, merge){
+  const cur = (S.contacts[oid] && typeof S.contacts[oid] === 'object') ? S.contacts[oid] : {};
+  const next = merge ? {...cur, ...c} : c;
+  if(db) await db.doc('contacts/' + oid).set(next, {merge:true});
+  else { const a = lsGet('lazynile_contacts', {}); a[oid] = next; lsSet('lazynile_contacts', a); }
+  S.contacts[oid] = next;
+}
+function contactOf(o){
+  if(!o) return {};
+  const c = S.contacts[o.id];
+  if(c && typeof c === 'object') return c;
+  if(!db) return lsGet('lazynile_contacts', {})[o.id] || {};
+  return {};
+}
+const phoneOf = o => {
+  if(!o) return '';
+  if(ME && o.uid === ME.username) return ME.phone || '';
+  const c = contactOf(o);
+  return c.phone || (!db ? (o.phone || '') : '');
+};
+/* the customer's view of the assigned courier's phone / the handover PIN */
+function myCourierPhone(o){
+  if(!o || !ME) return '';
+  const c = contactOf(o);
+  if(o.uid === ME.username) return (o.runner && o.runner.uid) ? (c.courierPhone || '') : '';
+  if(o.runner && o.runner.uid === ME.username) return ME.phone || '';
+  return '';
+}
+function myPin(o){
+  if(!o || !ME) return '';
+  const c = contactOf(o);
+  if(o.uid === ME.username) return c.pin || '';
+  if(o.runner && o.runner.uid === ME.username) return c.pin || '';
+  return '';
+}
 const wantContact = new Set();
 async function ensureContact(o){
   if(!ME || S.contacts[o.id] !== undefined || wantContact.has(o.id) || !phoneVisible(o, ME)) return;
   wantContact.add(o.id);
-  try{ let c; if(db){ const s = await db.doc('contacts/' + o.id).get(); c = s.exists ? s.data() : null; } else c = lsGet('lazynile_contacts', {})[o.id]; S.contacts[o.id] = c ? c.phone : ''; }
+  try{ let c; if(db){ const s = await db.doc('contacts/' + o.id).get(); c = s.exists ? s.data() : null; } else c = lsGet('lazynile_contacts', {})[o.id]; S.contacts[o.id] = c || ''; }
   catch(e){ wantContact.delete(o.id); return; }
   notify();
 }
