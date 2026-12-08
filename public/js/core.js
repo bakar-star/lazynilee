@@ -305,7 +305,7 @@ function watchUsers(){
   const f = () => { const all = lsGet('lazynile_users', {}); S.users = Object.entries(all).map(([k,v]) => ({...v, username:k})); };
   f(); window.addEventListener('storage', () => { f(); notify(); });
 }
-const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', referredBy:u.referredBy || ''});
+const meFrom = u => ({username:u.username, name:u.name, phone:u.phone, role:u.role, gender:u.gender || '', matric:u.matric || '', vstatus:u.vstatus || '', femaleStatus:u.femaleStatus || '', avatar:u.avatar || '', trusted:u.trusted || null, blocks:u.blocks || [], bank:u.bank || '', account:u.account || '', accName:u.accName || '', referredBy:u.referredBy || '', bio:u.bio || ''});
 function setMe(u){ ME = meFrom(u); lsSet(SESSION_KEY, ME.username); lsSet('lazynile_me_cache', ME); startShared(); if(!db) setOnline(isOnline(ME.username)); onAuth(); }
 async function refreshMe(){
   if(!ME) return;

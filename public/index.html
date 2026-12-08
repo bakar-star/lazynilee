@@ -395,6 +395,7 @@ function viewAccount(){
   return pageHead('Account', esc(ME.name), '@' + esc(ME.username)) + `<div class="two acct">
   <div class="panel"><h3>Contact details</h3><div class="av-row">${avHTML(ME.name, ME.avatar, 'lg')}<div><input type="file" id="av-file" accept="image/*" hidden><button class="btn sm" type="button" id="avPick">${ME.avatar ? 'Change photo' : 'Add a profile photo'}</button>${ME.avatar ? ' <button class="btn sm" type="button" id="avDel">Remove</button>' : ''}</div></div><div class="price-row"><span>Name</span><b>${esc(ME.name)}</b></div><div class="price-row"><span>Phone</span><b>${esc(ME.phone)}</b></div><div class="price-row"><span>Username</span><b>${esc(ME.username)}</b></div><div class="price-row"><span>Gender</span><b>${g ? esc(g[0].toUpperCase() + g.slice(1)) : 'Not set'}</b></div>
     ${pay.account ? `<div class="price-row"><span>Payout account</span><b>${esc(pay.bank)} ${esc(pay.account)}</b></div>` : '<p class="hint">Add your payout account below so customers can pay you. It is saved to your account, not just this device.</p>'}
+    <form id="bioForm" novalidate style="display:grid;gap:6px;margin-bottom:14px"><label for="ac-bio">Bio <small>Shown on your profile</small></label><textarea id="ac-bio" maxlength="160" rows="2" placeholder="A little about you…">${esc(ME.bio || '')}</textarea><div><button class="btn sm" type="submit">Save bio</button></div></form>
     <form id="payForm" novalidate><div class="grid2">
       <label for="pay-bank">Bank<input id="pay-bank" value="${esc(pay.bank)}" placeholder="Moniepoint"></label>
       <label for="pay-acct">Account number<input id="pay-acct" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(pay.account)}" placeholder="10 digits"></label>
@@ -418,6 +419,7 @@ function viewAccount(){
     <div class="price-row"><span>Referrals</span><b id="refCount">…</b></div>
     <div><button class="btn sm" type="button" id="copyRef">Copy invite link</button></div></div>
   ${friendsPanelHTML()}
+  <div class="panel"><h3>Blocked users</h3>${(ME.blocks && ME.blocks.length) ? ME.blocks.map(u => `<div class="f-row"><span class="chatav">${avHTML(nameOfUser(u), '')}</span><span class="fr-mid"><b>${esc(nameOfUser(u))}</b> <small class="muted">@${esc(u)}</small></span><span class="fr-acts"><button class="btn sm" type="button" data-unblock="${esc(u)}">Unblock</button></span></div>`).join('') : '<p class="hint">You have not blocked anyone. Blocked users are hidden from your board, search, friends and chats.</p>'}</div>
   <div class="panel danger"><h3>Your data and account</h3>
     <p class="hint">Download everything we hold about you: your profile, your orders, your posts and your chat messages.</p>
     <div><button class="btn sm" type="button" id="dlData">Download my data (JSON)</button></div>
@@ -476,6 +478,10 @@ function bindAccount(){
       try{ const f = $('#v-photo').files[0]; let idPhoto = ''; if(f){ try{ idPhoto = await compressImage(f, 120000); }catch(_){} }
         await setPrivate({matric:m, idPhoto}); await patchUser(ME.username, {vstatus:'pending'}); toast('Submitted. An admin will review it.'); return reload();
       }catch(_){ er.textContent = 'Could not submit. Try again.'; er.hidden = false; }
+      return;
+    }
+    if(e.target.id === 'bioForm'){
+      try{ await patchUser(ME.username, {bio: $('#ac-bio').value.trim().slice(0, 160)}); await refreshMe(); toast('Bio saved'); render(); }catch(_){ toast('Could not save. Try again.'); }
       return;
     }
     if(e.target.id === 'payForm'){
@@ -1294,12 +1300,12 @@ async function socialAct(kind, uid, msg){
 }
 function friendsPanelHTML(){
   const fs = myFriendships();
-  if(!fs.length) return `<div class="panel"><h3>Friends</h3><p class="hint">Visit someone's profile and tap Add friend. Once you're friends, you can message each other directly.</p></div>`;
+  if(!fs.length) return `<div class="panel"><h3>Friends <a class="btn sm" href="#friends" style="float:right">See all</a></h3><p class="hint">Visit someone's profile and tap Add friend. Once you're friends, you can message each other directly.</p></div>`;
   const incoming = fs.filter(f => f.to === ME.username && f.status === 'pending');
   const sent = fs.filter(f => f.from === ME.username && f.status === 'pending');
   const friends = fs.filter(f => f.status === 'accepted');
-  const row = (nm, u, acts) => `<div class="f-row"><span><button type="button" class="linkbtn" data-prof="${esc(u)}">${esc(nm)}</button> <small class="muted">@${esc(u)}</small></span><span>${acts}</span></div>`;
-  return `<div class="panel"><h3>Friends</h3>`
+  const row = (nm, u, acts) => `<div class="f-row"><span class="chatav">${avHTML(nm, '')}${isOnline(u) ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><button type="button" class="linkbtn" data-prof="${esc(u)}">${esc(nm)}</button><small class="muted">@${esc(u)}${isOnline(u) ? ' · Online' : ''}</small></span><span class="fr-acts">${acts}</span></div>`;
+  return `<div class="panel"><h3>Friends <a class="btn sm" href="#friends" style="float:right">See all</a></h3>`
     + incoming.map(f => row(f.fromName, f.from, `<button class="btn sm primary" type="button" data-faccept="${esc(f.from)}">Accept</button> <button class="btn sm" type="button" data-fdecline="${esc(f.from)}">Decline</button>`)).join('')
     + sent.map(f => row(f.toName, f.to, `<span class="hint">Request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(f.to)}">Cancel</button>`)).join('')
     + friends.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName; return row(nm, o, `<button class="btn sm" type="button" data-dm="${esc(o)}" data-dmname="${esc(nm)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(o)}">Remove</button>`); }).join('')
@@ -1307,28 +1313,30 @@ function friendsPanelHTML(){
     + `</div>`;
 }
 function dmListHTML(){
-  const fr = myFriendships().filter(f => f.status === 'accepted');
-  if(!fr.length) return '';
+  const blocked = new Set(ME.blocks || []);
+  const fr = myFriendships().filter(f => f.status === 'accepted' && !blocked.has(f.members.find(u => u !== ME.username)));
+  if(!fr.length) return `<p class="hint" style="padding:14px">No conversations yet. <a href="#friends">Find friends</a> to message them.</p>`;
   const ths = dmThreads();
   const rows = fr.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName, th = ths[pairIdOf(ME.username, o)]; return {o, nm, th}; })
     .sort((a, b) => ((b.th && b.th.lastAt) || 0) - ((a.th && a.th.lastAt) || 0));
   rows.forEach(({o}) => patchDeliveredDM(pairIdOf(ME.username, o)));
-  return `<h2 class="chath">Messages</h2><div class="chatlist">${rows.map(({o, nm, th}) => `<button type="button" class="chatrow dm-row" data-dm="${esc(o)}" data-dmname="${esc(nm)}"><span class="chatav">${avHTML(nm, '')}${isOnline(o) ? '<i class="ondot"></i>' : ''}</span><span class="chatmid"><span class="chatname">${esc(nm)}</span><span class="chatprev">${th && th.lastText ? (th.lastBy === ME.username ? 'You: ' : '') + esc(th.lastText) : 'Say hello'}</span></span><span class="chatmeta"><time>${chatTime(th && th.lastAt)}</time>${th && dmUnread(th) ? '<span class="unreaddot"></span>' : ''}</span></button>`).join('')}</div>`;
+  return rows.map(({o, nm, th}) => `<button type="button" class="chatrow dm-row" data-dm="${esc(o)}" data-dmname="${esc(nm)}"><span class="chatav">${avHTML(nm, '')}${isOnline(o) ? '<i class="ondot"></i>' : ''}</span><span class="chatmid"><span class="chatname">${esc(nm)}</span><span class="chatprev">${th && th.lastText ? (th.lastBy === ME.username ? 'You: ' : '') + esc(th.lastText) : 'Say hello'}</span></span><span class="chatmeta"><time>${chatTime(th && th.lastAt)}</time>${th && dmUnread(th) ? '<span class="unreaddot"></span>' : ''}</span></button>`).join('');
 }
 function openDM(other, name){
   if(!ME || other === ME.username) return;
   if(CHAT.oid) closeChat(true, true);
   closeDM(true);
+  if(!$('#dm-pane')){ location.hash = '#chats'; setTimeout(() => { if($('#dm-pane')) openDM(other, name); }, 90); return; }
   const pairId = pairIdOf(ME.username, other);
   DM = {pairId, other, name: name || nameOfUser(other), unsub:null};
-  const el = $('#chat'); showOv(el);
-  el.innerHTML = `<div class="chat-back" data-dm-close></div>
-  <section class="chat" role="dialog" aria-label="Chat with ${esc(DM.name)}">
-    <div class="chat-h">${avHTML(DM.name, '')}<div><b>${esc(DM.name)}</b><small>@${esc(other)}${isOnline(other) ? ' · Online now' : ''}</small></div><button class="icon-btn" type="button" data-dm-close aria-label="Close chat">${ico('x')}</button></div>
+  const wrap = $('#dmWrap'); if(wrap) wrap.classList.add('has-open');
+  const pane = $('#dm-pane');
+  pane.innerHTML = `<div class="dm-win">
+    <div class="chat-h dm-h"><button class="icon-btn dm-back" type="button" data-dm-close aria-label="Back to conversations">${ico('arrow-left')}</button><span class="chatav">${avHTML(DM.name, '')}${isOnline(other) ? '<i class="ondot"></i>' : ''}</span><div><b>${esc(DM.name)}</b><small>@${esc(other)}${isOnline(other) ? ' · Online now' : ''}</small></div><button class="icon-btn" type="button" data-prof="${esc(other)}" aria-label="View profile">${ico('user')}</button></div>
     <div class="chat-list" id="dm-list"><p class="chat-empty">Say hello to ${esc(DM.name.split(' ')[0])}.</p></div>
     <form class="chat-in" id="dm-form" autocomplete="off"><input id="dm-text" placeholder="Message" aria-label="Message" maxlength="2000"><button class="icon-btn send" type="submit" aria-label="Send message">${ico('send')}</button></form>
-  </section>`;
-  el.onclick = e => { if(e.target.closest('[data-dm-close]')) closeDM(); };
+  </div>`;
+  const back = pane.querySelector('[data-dm-close]'); if(back) back.onclick = () => closeDM();
   $('#dm-form').onsubmit = async e => { e.preventDefault(); const v = $('#dm-text').value.trim(); if(!v) return; $('#dm-text').value = ''; try{ await dmSend(other, DM.name, v); }catch(_){ toast('Could not send. Try again.'); } };
   DM.unsub = dmWatch(pairId, ms => { renderDMs(ms); dmReceipts(pairId, ms, true); });
   dmMarkRead(pairId);
@@ -1347,11 +1355,11 @@ function renderDMs(ms){
 }
 function closeDM(silent){
   if(DM.unsub){ try{ DM.unsub(); }catch(_){} DM.unsub = null; }
-  const el = $('#chat');
-  if(el && DM.pairId && !silent) hideOv(el);
-  if(el && DM.pairId) el.innerHTML = '';
+  const wrap = $('#dmWrap'); if(wrap) wrap.classList.remove('has-open');
+  const pane = $('#dm-pane'); if(pane) pane.innerHTML = dmEmptyHTML();
   DM.pairId = null;
 }
+function dmEmptyHTML(){ return `<div class="dm-empty">${ico('message-circle')}<b>Select a conversation</b><span>Choose a friend to start messaging.</span></div>`; }
 function viewProfile(){
   const uid = (pathSegs()[1] || PROF_USER || '').toLowerCase();
   if(!uid) return pageHead('Profile', 'Who are you looking for?', '') + `<div class="panel"><p class="hint">Open a profile from a post, an order, or your friends list.</p></div>`;
@@ -1366,11 +1374,15 @@ function viewProfile(){
   const done = doneCountOf(uid);
   const posts = S.posts.filter(p => p.uid === uid).slice(0, 5);
   const state = friendState(uid);
-  const acts = state === 'friends' ? `<button class="btn primary sm" type="button" data-dm="${esc(uid)}" data-dmname="${esc(name)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(uid)}">Remove friend</button>`
-    : state === 'sent' ? `<span class="hint">Friend request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(uid)}">Cancel</button>`
-    : state === 'received' ? `<button class="btn primary sm" type="button" data-faccept="${esc(uid)}">Accept friend</button> <button class="btn sm" type="button" data-fdecline="${esc(uid)}">Decline</button>`
-    : `<button class="btn primary sm" type="button" data-fadd="${esc(uid)}">${ico('user-check')}Add friend</button>`;
-  return `<div class="prof-hero panel">${avHTML(name, av, 'lg')}<div><h2 style="margin:0">${esc(name)}</h2><p class="muted">@${esc(uid)}${pres && isOnline(uid) ? ' <span class="on-dot"></span>Online now' : ''}</p>
+  const blocked = (ME.blocks || []).includes(uid);
+  const bio = ((S.users.find(u => u.username === uid) || {}).bio) || '';
+  const blockBtn = blocked ? `<button class="btn sm" type="button" data-unblock="${esc(uid)}">Unblock</button>` : `<button class="btn sm" type="button" data-fblock="${esc(uid)}">${ico('ban')}Block</button>`;
+  const acts = blocked ? `<span class="hint">You blocked this user. They are hidden from your board, search and chats.</span> ${blockBtn}`
+    : state === 'friends' ? `<button class="btn primary sm" type="button" data-dm="${esc(uid)}" data-dmname="${esc(name)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(uid)}">${ico('user-minus')}Remove friend</button> ${blockBtn}`
+    : state === 'sent' ? `<span class="hint">Friend request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(uid)}">Cancel</button> ${blockBtn}`
+    : state === 'received' ? `<button class="btn primary sm" type="button" data-faccept="${esc(uid)}">Accept friend</button> <button class="btn sm" type="button" data-fdecline="${esc(uid)}">Decline</button> ${blockBtn}`
+    : `<button class="btn primary sm" type="button" data-fadd="${esc(uid)}">${ico('user-check')}Add friend</button> ${blockBtn}`;
+  return `<div class="prof-hero panel">${avHTML(name, av, 'lg')}<div><h2 style="margin:0">${esc(name)}</h2><p class="muted">@${esc(uid)}${pres && isOnline(uid) ? ' <span class="on-dot"></span>Online now' : ''}</p>${bio ? `<p style="margin-top:4px">${esc(bio)}</p>` : ''}
     <div class="meta" style="margin-top:6px"><span class="badge ${isRunner ? 'b-taken' : 'b-open'}">${isRunner ? 'Courier' : 'Customer'}</span>${oRun && oRun.runner.verified ? `<span class="vchip">${ico('user-check')}Verified student</span>` : ''}${isRunner && badgeOf(done) ? `<span class="cbadge">${badgeOf(done)}</span>` : ''}</div></div></div>
   <div class="panel">
     <div class="price-row"><span>${isRunner ? 'Courier rating' : 'Customer rating'}</span><b>${rating.n ? ico('star', 'fill') + ' ' + rating.avg.toFixed(1) + ' (' + rating.n + ' reviews)' : 'No ratings yet'}</b></div>
@@ -1387,6 +1399,43 @@ function bindProfile(){
   };
 }
 const chatTime = at => { if(!at) return ''; const d = new Date(at), now = new Date(); if(d.toDateString() === now.toDateString()) return clock(at); if(d.toDateString() === new Date(Date.now() - 864e5).toDateString()) return 'Yesterday'; return d.toLocaleDateString('en-NG', {day:'numeric', month:'short'}); };
+function frRowHTML(u, nm, acts){
+  const on = isOnline(u);
+  return `<div class="f-row fr-row"><span class="chatav">${avHTML(nm, '')}${on ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><button type="button" class="linkbtn" data-prof="${esc(u)}">${esc(nm)}</button><small class="muted">@${esc(u)}${on ? ' · Online' : ''}</small></span><span class="fr-acts">${acts}</span></div>`;
+}
+function friendActsHTML(u, nm){
+  const st = friendState(u);
+  if(st === 'friends') return `<button class="icon-btn" type="button" data-dm="${esc(u)}" data-dmname="${esc(nm)}" aria-label="Message ${esc(nm)}" title="Message">${ico('message-circle')}</button><button class="icon-btn" type="button" data-prof="${esc(u)}" aria-label="View profile" title="View profile">${ico('user')}</button><button class="icon-btn" type="button" data-funfriend="${esc(u)}" aria-label="Remove friend" title="Remove friend">${ico('user-minus')}</button><button class="icon-btn" type="button" data-fblock="${esc(u)}" aria-label="Block user" title="Block">${ico('ban')}</button>`;
+  if(st === 'received') return `<button class="btn sm primary" type="button" data-faccept="${esc(u)}">Accept</button><button class="btn sm" type="button" data-fdecline="${esc(u)}">Decline</button>`;
+  if(st === 'sent') return `<span class="hint">Request sent</span><button class="btn sm" type="button" data-fcancel="${esc(u)}">Cancel</button>`;
+  return `<button class="btn sm primary" type="button" data-fadd="${esc(u)}">${ico('user-plus')}Add friend</button>`;
+}
+let FRQ = '';
+function viewFriends(){
+  const fs = myFriendships();
+  const blocked = new Set(ME.blocks || []);
+  const incoming = fs.filter(f => f.to === ME.username && f.status === 'pending');
+  const friends = fs.filter(f => f.status === 'accepted').map(f => { const o = f.members.find(u => u !== ME.username); return {u:o, nm:o === f.from ? f.fromName : f.toName}; }).filter(x => !blocked.has(x.u)).sort((a, b) => a.nm.localeCompare(b.nm));
+  const q = FRQ.trim().toLowerCase();
+  let results = [];
+  if(q){
+    const cand = new Map();
+    S.users.forEach(u => { if(u.username && u.username !== ME.username) cand.set(u.username, u.name || u.username); });
+    Object.keys(S.presence || {}).forEach(u => { if(u !== ME.username && !cand.has(u)) cand.set(u, nameOfUser(u)); });
+    fs.forEach(f => f.members.forEach(u => { if(u !== ME.username && !cand.has(u)) cand.set(u, u === f.from ? f.fromName : f.toName); }));
+    results = [...cand.entries()].filter(([u, nm]) => !blocked.has(u) && (`${nm} ${u}`).toLowerCase().includes(q)).slice(0, 20).map(([u, nm]) => ({u, nm}));
+  }
+  return pageHead('Friends', 'Your friends', 'Find people, accept requests and message friends.') + `
+  <form id="frForm" class="fr-search" autocomplete="off"><span class="fr-search-ic">${ico('search')}</span><input id="fr-q" type="search" placeholder="Search by username or name…" value="${esc(FRQ)}" aria-label="Search users"></form>
+  <div id="fr-results">${q ? (results.length ? `<div class="panel"><h3>Results for "${esc(FRQ)}"</h3>${results.map(({u, nm}) => frRowHTML(u, nm, friendActsHTML(u, nm))).join('')}</div>` : `<div class="panel"><p class="hint">No people match "${esc(FRQ)}".</p></div>`) : ''}</div>
+  ${incoming.length ? `<div class="panel"><h3>Requests (${incoming.length})</h3>${incoming.map(f => frRowHTML(f.from, f.fromName, friendActsHTML(f.from, f.fromName))).join('')}</div>` : ''}
+  <div class="panel"><h3>Friends (${friends.length})</h3>${friends.length ? friends.map(({u, nm}) => frRowHTML(u, nm, friendActsHTML(u, nm))).join('') : '<p class="hint">No friends yet. Search above, or open someone\'s profile and tap Add friend.</p>'}</div>`;
+}
+function bindFriends(){
+  const inp = $('#fr-q'); if(!inp) return;
+  inp.addEventListener('input', () => { FRQ = inp.value; const pos = inp.selectionStart; render(); const n = $('#fr-q'); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(_){} } });
+}
+function bindChats(){ if(DM.pairId) openDM(DM.other, DM.name); }
 function viewChats(){
   const list = sorted().filter(canChat);
   const rows = list.map(o => {
@@ -1396,7 +1445,8 @@ function viewChats(){
   const body = list.length ? `<h2 class="chath">Order chats</h2><div class="chatlist">${rows}</div>`
     : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No conversations yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Open the board</a></div></div>`;
   list.forEach(o => patchDelivered(o.id));
-  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + dmListHTML() + body;
+  const incomingN = myFriendships().filter(f => f.to === ME.username && f.status === 'pending').length;
+  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + `<div class="cta-row" style="margin-bottom:14px"><a class="btn sm" href="#friends">${ico('users')}Friends${incomingN ? ` <span class="count">${incomingN}</span>` : ''}</a></div>` + `<div class="dm-wrap" id="dmWrap"><div class="dm-side"><h2 class="chath">Messages</h2><div class="chatlist">${dmListHTML()}</div></div><div class="dm-pane" id="dm-pane">${DM.pairId ? '' : dmEmptyHTML()}</div></div>` + body;
 }
 function viewDash(){ return MODE() === 'runner' ? viewDashRunner() : viewDashReq(); }
 function viewDashRunner(){
@@ -1615,7 +1665,7 @@ function updateTabbar(){
   const el = $('#tabbar'), mk = fx => items.map(([k,hh,l]) => { const on = cur === k, uc = unreadCount(); return `<a href="${hh}" ${on ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti${fx && on && TABP !== cur ? ' pop' : ''}">${TI[k] || TI.board}${k === 'board' && n ? `<em class="${fx ? bumpCls('tb', n) : ''}">${n}</em>` : ''}${k === 'chats' && uc ? `<em class="${fx ? bumpCls('tc', uc) : ''}">${uc}</em>` : ''}</span>${l}</a>`; }).join('');
   const sig = mk(false); if(el._sig === sig) return; el._sig = sig; el.style.setProperty('--n', items.length); el.innerHTML = mk(true); TABP = cur;
 }
-const views = {pricing:[viewPricing,null],faq:[viewFaq,null],feed:[viewFeed,bindFeed], home:[viewHome,bindHome], profile:[viewProfile,bindProfile], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
+const views = {pricing:[viewPricing,null],faq:[viewFaq,null],feed:[viewFeed,bindFeed], home:[viewHome,bindHome], profile:[viewProfile,bindProfile], dashboard:[viewDash,bindBoard], order:[viewOrder,bindOrder], orders:[() => viewList('orders'),bindBoard], board:[() => viewList('board'),bindBoard], jobs:[() => viewList('jobs'),bindBoard], earnings:[viewEarnings,bindEarn], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,bindChats],friends:[viewFriends,bindFriends], inbox:[viewInbox,bindInbox], help:[viewHelp,bindHelp]};
 function route(){ const s = pathSegs()[0]; return views[s] ? s : 'home'; }
 const SECTIONS = ['how','services'];
 let pendingChat = null;
@@ -1720,7 +1770,7 @@ renderAuth();
 $('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) logout(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if(b && ME) setMode(b.dataset.mode); });
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-prof],[data-fadd],[data-faccept],[data-fdecline],[data-fcancel],[data-funfriend],[data-dm],[data-like]');
+  const t = e.target.closest('[data-prof],[data-fadd],[data-faccept],[data-fdecline],[data-fcancel],[data-funfriend],[data-dm],[data-like],[data-fblock],[data-unblock]');
   if(!t || !ME) return;
   if(t.dataset.prof) return openUserProfile(t.dataset.prof);
   if(t.dataset.like) return likePost(t.dataset.like, t);
@@ -1729,7 +1779,9 @@ document.addEventListener('click', e => {
   if(t.dataset.faccept) return socialAct('accept', t.dataset.faccept);
   if(t.dataset.fdecline) return socialAct('remove', t.dataset.fdecline, 'Request declined');
   if(t.dataset.fcancel) return socialAct('remove', t.dataset.fcancel, 'Request cancelled');
-  if(t.dataset.funfriend) return socialAct('remove', t.dataset.funfriend, 'Friend removed');
+  if(t.dataset.funfriend){ const u = t.dataset.funfriend; return confirmBox('Remove ' + esc(nameOfUser(u)) + ' as a friend?', 'You will no longer be able to message each other.', 'Remove friend', async () => { await socialAct('remove', u, 'Friend removed'); }); }
+  if(t.dataset.fblock){ const u = t.dataset.fblock; return confirmBox('Block @' + esc(u) + '?', 'They will be removed from your friends and hidden from your board, search and chats.', 'Block', async () => { try{ await patchUser(ME.username, {blocks:[...new Set([...(ME.blocks || []), u])]}); await removeFriendship(u); if(DM.other === u) closeDM(true); await refreshMe(); toast('User blocked'); render(); }catch(_){ toast('Could not block. Try again.'); } }); }
+  if(t.dataset.unblock){ const u = t.dataset.unblock; (async () => { try{ await patchUser(ME.username, {blocks:(ME.blocks || []).filter(b => b !== u)}); await refreshMe(); toast('User unblocked'); render(); }catch(_){ toast('Could not unblock. Try again.'); } })(); return; }
 });
 document.addEventListener('click', e => {
   const pop = $('#menuPop'), btn = $('#menuBtn'); if(!pop) return;
