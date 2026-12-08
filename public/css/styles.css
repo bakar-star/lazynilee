@@ -657,24 +657,24 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
 
 /* ============ Glassmorphism + liquid morphism layer ============ */
 :root{
-  --glass-bg:rgba(255,255,255,.78);
-  --glass-bg-strong:rgba(255,255,255,.88);
+  --glass-bg:rgba(255,255,255,.92);
+  --glass-bg-strong:rgba(255,255,255,.95);
   --glass-brd:rgba(255,255,255,.65);
   --glass-edge:rgba(15,31,46,.08);
   --glass-shadow:0 8px 32px rgba(15,31,46,.10);
 }
 @media (prefers-color-scheme:dark){:root{
-  --glass-bg:rgba(17,29,38,.64);
-  --glass-bg-strong:rgba(17,29,38,.8);
+  --glass-bg:rgba(17,29,38,.84);
+  --glass-bg-strong:rgba(17,29,38,.9);
   --glass-brd:rgba(255,255,255,.14);
   --glass-edge:rgba(255,255,255,.06);
   --glass-shadow:0 8px 32px rgba(0,0,0,.35);
 }}
 /* Ambient liquid blobs drifting behind the glass */
-body::before,body::after{content:"";position:fixed;z-index:-1;pointer-events:none;border-radius:50%}
-body::before{width:55vmax;height:55vmax;left:-18vmax;top:-22vmax;background:radial-gradient(circle at 35% 35%,color-mix(in srgb,var(--brand) 20%,transparent),transparent 68%);animation:blob-drift 26s ease-in-out infinite alternate}
-body::after{width:48vmax;height:48vmax;right:-16vmax;top:16vh;background:radial-gradient(circle at 60% 40%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 68%);animation:blob-drift2 32s ease-in-out infinite alternate}
-@media (prefers-color-scheme:dark){body::before{opacity:.55}body::after{opacity:.45}}
+body::before,body::after{content:"";position:fixed;z-index:-1;pointer-events:none;border-radius:50%;opacity:.5}
+body::before{width:55vmax;height:55vmax;left:-18vmax;top:-22vmax;background:radial-gradient(circle at 35% 35%,color-mix(in srgb,var(--brand) 12%,transparent),transparent 68%);animation:blob-drift 26s ease-in-out infinite alternate}
+body::after{width:48vmax;height:48vmax;right:-16vmax;top:16vh;background:radial-gradient(circle at 60% 40%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 68%);animation:blob-drift2 32s ease-in-out infinite alternate}
+@media (prefers-color-scheme:dark){body::before{opacity:.4}body::after{opacity:.35}}
 @keyframes blob-drift{from{transform:translate(0,0) scale(1)}to{transform:translate(9vmax,7vmax) scale(1.15)}}
 @keyframes blob-drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-8vmax,10vmax) scale(.95)}}
 /* Frosted glass surfaces */
@@ -685,10 +685,10 @@ header{background:var(--glass-bg-strong);backdrop-filter:blur(18px) saturate(170
 .tabbar{background:var(--glass-bg-strong);backdrop-filter:blur(20px) saturate(170%);-webkit-backdrop-filter:blur(20px) saturate(170%);border-top:1px solid var(--glass-brd)}
 .toast{background:color-mix(in srgb,var(--ink) 90%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);border:1px solid rgba(255,255,255,.18);box-shadow:0 12px 32px rgba(0,0,0,.28)}
 /* Translucent controls over the glass */
-input,select,textarea{background:color-mix(in srgb,var(--surface) 88%,transparent)}
+input,select,textarea{background:color-mix(in srgb,var(--surface) 94%,transparent)}
 input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 22%,transparent)}
-.chip{background:color-mix(in srgb,var(--surface) 78%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--glass-brd)}
-.seg{background:color-mix(in srgb,var(--surface) 74%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--glass-brd)}
+.chip{background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--glass-brd)}
+.seg{background:color-mix(in srgb,var(--surface) 85%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--glass-brd)}
 .seg button[aria-pressed=true]{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 85%,#fff),var(--brand));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px color-mix(in srgb,var(--brand) 35%,transparent)}
 .topnav a:hover{background:color-mix(in srgb,var(--surface) 55%,transparent)}
 /* Glossy buttons with shine sweep */
@@ -702,13 +702,13 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0
 /* Liquid morphing radii */
 @keyframes liquid-morph{0%,100%{border-radius:24px 27px 23px 28px/27px 23px 28px 24px}50%{border-radius:28px 23px 27px 24px/23px 28px 24px 27px}}
 .preview{animation:liquid-morph 9s ease-in-out infinite}
-.band .stat{background:color-mix(in srgb,var(--surface) 55%,transparent)}
+.band .stat{background:color-mix(in srgb,var(--surface) 75%,transparent)}
 /* Soft lift on cards */
 .card,.order,.post{transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
 .card:hover,.order:hover,.post:hover{transform:translateY(-3px);box-shadow:0 18px 44px color-mix(in srgb,var(--ink) 18%,transparent),inset 0 1px 0 var(--glass-brd)}
 /* Glossy headline + chat bubbles */
-@supports (background-clip:text){.hero h1{background:linear-gradient(100deg,var(--ink) 20%,var(--brand) 78%);-webkit-background-clip:text;background-clip:text;color:transparent}}
-.cm{background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+
+.cm{background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .cm.me{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 86%,#fff),var(--brand))}
 /* Glossy switch */
 .sw i{background:linear-gradient(135deg,color-mix(in srgb,var(--line-strong) 80%,#fff),var(--line-strong))}
@@ -724,3 +724,5 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0
   body::before,body::after{animation:none}
   .panel,.card,.order,.post,.preview,.band,.rstrip{backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px) saturate(140%)}
 }
+
+.muted{color:color-mix(in srgb,var(--muted) 75%,var(--ink))}
