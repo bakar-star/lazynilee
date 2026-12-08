@@ -654,3 +654,39 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
 .order,.post,.card{overflow-wrap:break-word}
 .menu-pop{max-width:calc(100vw - 32px)}
 @media (max-width:360px){.stats{grid-template-columns:1fr}}
+
+/* Mobile navbar fit: wrap instead of overflowing right */
+@media (max-width:760px){
+  .bar{flex-wrap:wrap;gap:6px 10px}
+  .bar>*{min-width:0}
+  .auth{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+  .auth .btn{padding:8px 12px}
+  .logo{font-size:1.08rem}
+  .logo small{display:none}
+}
+/* Friends + two-pane DM chat */
+.fr-search{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:4px 14px;margin-bottom:16px}
+.fr-search-ic{color:var(--muted);display:flex;flex:none}
+.fr-search-ic .ic{width:18px;height:18px}
+.fr-search input{flex:1;border:0;background:none;padding:8px 0;min-width:0}
+.fr-search input:focus{box-shadow:none}
+.fr-mid{flex:1;min-width:0;display:grid}
+.fr-acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.dm-wrap{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start;margin-bottom:20px}
+.dm-side{min-width:0}
+.dm-side .chath{margin-top:0}
+.dm-pane{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);overflow:hidden;min-height:440px;display:flex;flex-direction:column}
+.dm-win{display:flex;flex-direction:column;min-height:440px;max-height:640px}
+.dm-win .chat-list{flex:1;min-height:0}
+.dm-h .chatav .av{width:38px;height:38px}
+.dm-empty{margin:auto;text-align:center;color:var(--muted);padding:32px 20px;display:grid;gap:8px;justify-items:center}
+.dm-empty .ic{width:34px;height:34px;opacity:.6}
+.dm-back{display:none}
+@media (max-width:760px){
+  .dm-wrap{grid-template-columns:1fr}
+  .dm-pane{display:none;min-height:0}
+  .dm-wrap.has-open .dm-pane{display:flex}
+  .dm-wrap.has-open .dm-side{display:none}
+  .dm-back{display:inline-flex}
+  .dm-win{min-height:0;height:min(74dvh,600px)}
+}
