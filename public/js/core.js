@@ -57,6 +57,27 @@ function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){
 const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, presence: {}, friendships: [], dms: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
+let _renderSig = '';
+function dataSignature(){
+  try{
+    const ord = S.orders.map(o => o.id + o.status + (o.runner ? o.runner.uid : '') + (o.createdAt || 0) + (o.bumpedAt || 0) + (o.etaMins || 0) + (o.fee || 0) + (o.paid ? 1 : 0) + (o.price ? (o.price.amount || 0) + (o.price.confirmedAt ? 'c' : 'w') : '') + (o.groupMembers ? o.groupMembers.length : 0) + (o.reports ? o.reports.length : 0) + (o.want || '') + (o.inside ? 1 : 0) + (o.urgent ? 1 : 0) + (o.item || '').length + (o.notes || '').length + (o.code || '')).join(',');
+    const pst = S.posts.length + ':' + (S.posts[0] ? S.posts[0].id : '') + ':' + S.posts.reduce((a, p) => a + (p.likes ? p.likes.length : 0) + (p.replies ? p.replies.length : 0), 0);
+    const sup = S.support.length + ':' + S.support.reduce((a, s) => a + ((s.status || '')[0] || ''), '');
+    const fr = S.friendships.map(f => f.status).join(',');
+    const dms = Object.entries(S.dms || {}).map(([k, t]) => k + (t.lastAt || 0) + (((t.read || {})[ME ? ME.username : '']) || 0)).join(',');
+    const onl = [...new Set([...Object.keys(S.presence || {}).filter(u => isOnline(u)), ...(ME && isOnline(ME.username) ? [ME.username] : [])])].sort().join(',');
+    const lm = Object.entries(S.lastMsg || {}).map(([k, v]) => k + v.at + v.uid).join(',');
+    const usr = S.users.length + ':' + S.users.reduce((a, u) => a + (u.vstatus || '').length + (u.suspended ? 7 : 0), 0);
+    const aud = S.audit.length + ':' + (S.audit[0] ? S.audit[0].at : 0);
+    const stl = Object.keys(S.settled || {}).length;
+    const sta = Object.values(S.stats || {}).reduce((a, s) => a + (s.total || 0), 0);
+    const ctl = (S.promo ? 1 : 0) + '|' + (S.announce || '') + '|' + (S.timeout ? 1 : 0) + '|' + (S.mode || '');
+    const me = ME ? ME.username + (ME.vstatus || '') + (ME.role || '') + (ME.name || '') + ((ME.avatar || '').length) : '';
+    const ct = Object.keys(S.contacts || {}).length + ':' + Object.values(S.contacts || {}).reduce((a, c) => a + ((c.account || '') + (c.bank || '')).length, 0);
+    return [me, ord, pst, sup, fr, dms, onl, lm, usr, aud, stl, sta, ctl, ct].join('|');
+  }catch(_){ return null; }
+}
+function sigChanged(){ const s = dataSignature(); if(s === null) return true; if(s === _renderSig) return false; _renderSig = s; return true; }
 let db = null, auth = null, WANT_USERS = false;
 const local = {
   load(){ const d = lsGet('lazynile', {}); S.orders = d.orders || []; S.settled = d.settled || {}; S.posts = d.posts || []; S.promo = !!d.promo; S.promoCodes = d.promoCodes || {}; S.announce = d.announce || ''; S.audit = d.audit || []; },
@@ -153,13 +174,23 @@ async function setPromoCodes(codes){
   if(db){ await db.doc('settings/promo').set({promoCodes: codes}, {merge:true}); S.promoCodes = codes; notify(); return; }
   S.promoCodes = codes; local.patch({promoCodes: codes}); notify();
 }
+function loadSdk(){
+  const base = 'https://www.gstatic.com/firebasejs/10.14.1/';
+  return Promise.all(['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(f => new Promise(res => {
+    try{ const s = document.createElement('script'); s.src = base + f; s.onload = res; s.onerror = res; document.head.appendChild(s); }catch(_){ res(); }
+  }))).then(() => {});
+}
 async function initData(){
   try{
     const cfg = window.FIREBASE_CONFIG || window.SB_CONFIG;
-    if(window.firebase && cfg){
-      firebase.initializeApp(cfg); db = firebase.firestore(); auth = firebase.auth();
+    if(!window.firebase && cfg && typeof document !== 'undefined' && document.createElement && document.head && document.querySelector('script[src*="firebasejs"]')){
+      await Promise.race([loadSdk(), new Promise(r => setTimeout(r, 6000))]);
+    }
+    if(window.firebase && cfg && !db){
+      if(!(firebase.apps && firebase.apps.length)) firebase.initializeApp(cfg);
+      db = firebase.firestore(); auth = firebase.auth();
       try{ db.enablePersistence({synchronizeTabs:true}).catch(() => {}); }catch(_){}
-    } else if(window.firebase){
+    } else if(window.firebase && !cfg){
       console.error('[NileDash] Firebase SDK loaded but no config found: window.FIREBASE_CONFIG is undefined. Check firebase-config.js -- falling back to local-only mode.');
     }
   }catch(e){ console.error('[NileDash] Firebase init failed -- falling back to local-only mode:', e); db = null; auth = null; }
@@ -173,7 +204,13 @@ async function initData(){
 }
 let unsubs = [];
 const ordSrc = {};
-function dataErr(e){ console.warn('[NileDash] live data listener error:', e && (e.code || e.message)); if(!S.timeout){ S.timeout = true; notify(); } }
+function dataErr(e){
+  const code = (e && e.code) || '';
+  console.warn('[NileDash] live data listener error:', code || (e && e.message));
+  if(code.indexOf('permission-denied') >= 0) return;
+  if(!S.timeout){ S.timeout = true; notify(); }
+  if(!dataErr._retryT){ dataErr._retryT = setTimeout(() => { dataErr._retryT = null; if(S.timeout && db && ME) startShared(); }, 60000); }
+}
 const srcReady = new Set();
 const slimOrder = o => ({...o, av:'', runner: o.runner ? {...o.runner, av:''} : o.runner, paid: o.paid ? {...o.paid, receipt:''} : o.paid});
 function cacheOrders(){
@@ -201,12 +238,12 @@ function startShared(){
   else { listenOrders('recent', oc.where('status', '==', 'open')); listenOrders('mine', oc.where('uid', '==', ME.username)); listenOrders('jobs', oc.where('runner.uid', '==', ME.username)); }
   add(db.collection('posts').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { S.posts = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
   add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, dataErr));
-  add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, dataErr));
+  add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid, mid:m.mid || ''}; }); S.lastMsg = l; Object.entries(l).forEach(([oid, v]) => { if(v.uid !== ME.username) patchDelivered(oid); }); notify(); }, dataErr));
   add(db.doc('settings/promo').onSnapshot(s => { S.promoCodesPrivate = ((s.data() || {}).promoCodes) || {}; S.promoCodes = {...(S.promoCodesMain || {}), ...S.promoCodesPrivate}; notify(); }, dataErr));
   add(db.collection('stats').onSnapshot(s => { S.stats = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
   add(db.collection('presence').onSnapshot(s => { S.presence = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
   add(db.collection('friendships').where('members', 'array-contains', ME.username).onSnapshot(s => { S.friendships = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
-  add(db.collection('dms').where('members', 'array-contains', ME.username).onSnapshot(s => { S.dms = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); notify(); }, dataErr));
+  add(db.collection('dms').where('members', 'array-contains', ME.username).onSnapshot(s => { S.dms = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); Object.keys(S.dms).forEach(patchDeliveredDM); notify(); }, dataErr));
   setOnline(isOnline(ME.username));
   const loadContacts = q => q.onSnapshot(s => { s.docs.forEach(d => { S.contacts[d.id] = d.data(); }); notify(); }, dataErr);
   const loadSupport = q => q.onSnapshot(s => { S.support = s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => b.at - a.at); notify(); }, dataErr);
@@ -425,6 +462,63 @@ async function dmMarkRead(pairId){
   const th = lsGet('lazynile_dms', {});
   if(th[pairId]){ th[pairId].read = {...(th[pairId].read || {}), [ME.username]:Date.now()}; lsSet('lazynile_dms', th); }
 }
+const _rcptDone = new Set(), _dmDelivTried = {};
+function _rcptPatch(m, seen, now){
+  const kd = m.id + ':d', ks = m.id + ':s';
+  const wantD = !m.deliveredAt && !_rcptDone.has(kd);
+  const wantS = seen && !m.seenAt && !_rcptDone.has(ks);
+  if(!wantD && !wantS) return null;
+  if(wantD) _rcptDone.add(kd);
+  if(wantS) _rcptDone.add(ks);
+  const patch = {};
+  if(wantD || wantS) patch.deliveredAt = m.deliveredAt || now;
+  if(wantS) patch.seenAt = now;
+  return patch;
+}
+async function chatReceipts(oid, msgs, seen){
+  if(!ME || !oid) return;
+  const now = Date.now();
+  const todo = (msgs || []).filter(m => m && m.id && m.uid && m.uid !== ME.username && !m.sys && (!m.deliveredAt || (seen && !m.seenAt)));
+  if(db){
+    todo.forEach(m => { const patch = _rcptPatch(m, seen, now); if(patch) db.doc('messages/' + m.id).update(patch).catch(() => { _rcptDone.delete(m.id + ':d'); _rcptDone.delete(m.id + ':s'); }); });
+    return;
+  }
+  const list = lsGet(chatKey(oid), []); let ch = false;
+  todo.forEach(m => { const patch = _rcptPatch(m, seen, now); if(!patch) return; const t = list.find(x => x.id === m.id); if(t){ Object.assign(t, patch); ch = true; } });
+  if(ch){ lsSet(chatKey(oid), list); chatSubs.forEach(f => f()); }
+}
+async function dmReceipts(pairId, msgs, seen){
+  if(!ME || !pairId) return;
+  const now = Date.now();
+  const todo = (msgs || []).filter(m => m && m.id && m.uid && m.uid !== ME.username && (!m.deliveredAt || (seen && !m.seenAt)));
+  if(db){
+    todo.forEach(m => { const patch = _rcptPatch(m, seen, now); if(patch) db.doc('dms/' + pairId + '/messages/' + m.id).update(patch).catch(() => { _rcptDone.delete(m.id + ':d'); _rcptDone.delete(m.id + ':s'); }); });
+    return;
+  }
+  const list = lsGet('lazynile_dm_' + pairId, []); let ch = false;
+  todo.forEach(m => { const patch = _rcptPatch(m, seen, now); if(!patch) return; const t = list.find(x => x.id === m.id); if(t){ Object.assign(t, patch); ch = true; } });
+  if(ch){ lsSet('lazynile_dm_' + pairId, list); chatSubs.forEach(f => f()); }
+}
+async function patchDelivered(oid){
+  if(!ME || !oid) return;
+  if(db){ const lm = S.lastMsg[oid]; if(lm && lm.mid && lm.uid !== ME.username) return chatReceipts(oid, [{id: lm.mid, uid: lm.uid}], false); return; }
+  const list = lsGet(chatKey(oid), []); const m = [...list].reverse().find(x => x.uid !== ME.username && !x.sys);
+  if(m) return chatReceipts(oid, [m], false);
+}
+async function patchDeliveredDM(pairId){
+  if(!ME || !pairId) return;
+  const th = (db ? (S.dms || {})[pairId] : lsGet('lazynile_dms', {})[pairId]) || {};
+  if(!th.lastBy || th.lastBy === ME.username) return;
+  const key = pairId + ':' + (th.lastAt || 0);
+  if(_dmDelivTried[key]) return; _dmDelivTried[key] = 1;
+  if(db){
+    try{ const s = await db.doc('dms/' + pairId).collection('messages').orderBy('at', 'desc').limit(1).get();
+      const d = s.docs[0]; if(d){ const m = d.data(); if(m.uid !== ME.username && !m.deliveredAt) return dmReceipts(pairId, [{...m, id: d.id}], false); } }catch(_){}
+    return;
+  }
+  const list = lsGet('lazynile_dm_' + pairId, []); const m = [...list].reverse().find(x => x.uid !== ME.username);
+  if(m) return dmReceipts(pairId, [m], false);
+}
 const chatSubs = new Set();
 const chatKey = oid => 'lazynile_chat_' + oid;
 function chatWatch(oid, cb){
@@ -444,7 +538,7 @@ function chatWatch(oid, cb){
 }
 async function chatSend(m){
   if(db){ await db.doc('messages/' + m.id).set(m);
-    if(!m.sys){ const o = S.orders.find(x => x.id === m.oid); if(o && o.runner) db.doc('lastmsg/' + m.oid).set({oid:m.oid, at:m.at, uid:m.uid, members:[o.uid, o.runner.uid]}).catch(() => {}); }
+    if(!m.sys){ const o = S.orders.find(x => x.id === m.oid); if(o && o.runner) db.doc('lastmsg/' + m.oid).set({oid:m.oid, at:m.at, uid:m.uid, mid:m.id, members:[o.uid, o.runner.uid]}).catch(() => {}); }
     return; }
   const list = lsGet(chatKey(m.oid), []); list.push(m);
   localStorage.setItem(chatKey(m.oid), JSON.stringify(list)); 
@@ -460,8 +554,30 @@ function unread(oid){
 const unreadCount = () => ME ? S.orders.filter(o => o.runner && (o.uid === ME.username || o.runner.uid === ME.username) && unread(o.id)).length : 0;
 const QUEUE = [];
 async function flushQueue(){ while(QUEUE.length){ try{ await chatSend(QUEUE[0]); QUEUE.shift(); }catch(e){ return; } } }
-window.addEventListener('online', () => { toast('Back online'); flushQueue(); });
-window.addEventListener('offline', () => toast("You're offline. Messages will send when you reconnect."));
+let _offlineShown = false;
+async function probeNet(){
+  if(typeof fetch !== 'function' || !/^https?:$/.test(location.protocol)) return navigator.onLine !== false;
+  try{
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), 3500) : null;
+    const r = await fetch('./sw.js?_p=' + Date.now(), {cache: 'no-store', signal: ctl ? ctl.signal : undefined});
+    if(t) clearTimeout(t);
+    return !!(r && r.ok);
+  }catch(_){ return false; }
+}
+window.addEventListener('online', async () => {
+  if(QUEUE.length) flushQueue();
+  if(!_offlineShown) return;
+  if(!await probeNet()) return;
+  _offlineShown = false;
+  toast('Back online');
+});
+window.addEventListener('offline', async () => {
+  if(_offlineShown) return;
+  if(await probeNet()) return;
+  _offlineShown = true;
+  toast("You're offline. Messages will send when you reconnect.");
+});
 function weekKey(ts){
   const d = new Date(ts), day = (d.getUTCDay() + 6) % 7;
   d.setUTCDate(d.getUTCDate() - day + 3);
