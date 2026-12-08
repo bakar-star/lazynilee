@@ -180,16 +180,26 @@ function loadSdk(){
     try{ const s = document.createElement('script'); s.src = base + f; s.onload = res; s.onerror = res; document.head.appendChild(s); }catch(_){ res(); }
   }))).then(() => {});
 }
+function attachSettings(){
+  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; S.promoCodesMain = d.promoCodes || {}; S.promoCodes = {...S.promoCodesMain, ...(S.promoCodesPrivate || {})}; notify(); }, dataErr);
+}
+function firebaseInit(cfg){
+  try{
+    if(!(firebase.apps && firebase.apps.length)) firebase.initializeApp(cfg);
+    db = firebase.firestore(); auth = firebase.auth();
+    try{ db.enablePersistence({synchronizeTabs:true}).catch(() => {}); }catch(_){}
+    return true;
+  }catch(e){ console.error('[NileDash] Firebase init failed -- falling back to local-only mode:', e); db = null; auth = null; return false; }
+}
 async function initData(){
   try{
     const cfg = window.FIREBASE_CONFIG || window.SB_CONFIG;
-    if(!window.firebase && cfg && typeof document !== 'undefined' && document.createElement && document.head && document.querySelector('script[src*="firebasejs"]')){
+    const canLoad = () => cfg && typeof document !== 'undefined' && document.createElement && document.head && document.querySelector('script[src*="firebasejs"]');
+    if(!window.firebase && canLoad()){
       await Promise.race([loadSdk(), new Promise(r => setTimeout(r, 6000))]);
     }
     if(window.firebase && cfg && !db){
-      if(!(firebase.apps && firebase.apps.length)) firebase.initializeApp(cfg);
-      db = firebase.firestore(); auth = firebase.auth();
-      try{ db.enablePersistence({synchronizeTabs:true}).catch(() => {}); }catch(_){}
+      firebaseInit(cfg);
     } else if(window.firebase && !cfg){
       console.error('[NileDash] Firebase SDK loaded but no config found: window.FIREBASE_CONFIG is undefined. Check firebase-config.js -- falling back to local-only mode.');
     }
@@ -197,10 +207,26 @@ async function initData(){
   if(!db){
     local.load(); S.ready = true;
     window.addEventListener('storage', () => { local.load(); notify(); chatSubs.forEach(f => f()); });
+    const cfg2 = window.FIREBASE_CONFIG || window.SB_CONFIG;
+    if(cfg2 && typeof document !== 'undefined' && document.createElement && document.head && document.querySelector('script[src*="firebasejs"]')){
+      (async () => {
+        for(let i = 0; i < 6 && !db; i++){
+          await new Promise(r => setTimeout(r, 4000));
+          await Promise.race([loadSdk(), new Promise(r => setTimeout(r, 8000))]);
+          if(window.firebase && cfg2 && !db && firebaseInit(cfg2)){
+            S.mode = 'shared';
+            attachSettings();
+            if(ME) refreshMe(); else restoreSession();
+            try{ if(typeof render === 'function') render(); }catch(_){}
+            notify();
+          }
+        }
+      })();
+    }
     return;
   }
   S.mode = 'shared'; S.ready = true;
-  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; S.promoCodesMain = d.promoCodes || {}; S.promoCodes = {...S.promoCodesMain, ...(S.promoCodesPrivate || {})}; notify(); }, dataErr);
+  attachSettings();
 }
 let unsubs = [];
 const ordSrc = {};
