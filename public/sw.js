@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lazynilee-v4';
+const CACHE_VERSION = 'lazynilee-v5';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const FONT_CACHE = CACHE_VERSION + '-fonts';

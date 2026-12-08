@@ -261,18 +261,19 @@ function viewSignup(){
     <p class="hint">Already have an account? <a href="#login">Log in</a></p></form></div>`;
 }
 let SIGNUP_AV = '';
-let SU_GOOGLE = null, SU_ID = '';
+let SU_GOOGLE = null, SU_ID = '', SU_STEP = 1, SU_CLAIMED = '';
 function bindAuth(){
   SIGNUP_AV = ''; SU_ID = '';
-  if(SU_GOOGLE && !(typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === SU_GOOGLE.uid)) SU_GOOGLE = null;
+  if(SU_GOOGLE && !(typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === SU_GOOGLE.uid)){ SU_GOOGLE = null; SU_STEP = 1; SU_CLAIMED = ''; }
   const app0 = $('#app'), prev = () => { const p = $('#s-av-prev'); if(p){ p.innerHTML = avHTML($('#s-name') ? $('#s-name').value : '', SIGNUP_AV, 'lg'); $('#s-av-btn').textContent = SIGNUP_AV ? 'Change photo' : 'Add a profile photo'; $('#s-av-del').hidden = !SIGNUP_AV; } };
   const err = m => { const e = $('#authErr'); if(e){ e.textContent = m; e.hidden = !m; } };
   const errAt = (sel, m) => { err(m); const el = $(sel); if(el) el.focus(); return false; };
   const SU_LABELS = {1:'Your details', 2:'Username & password', 3:'Student ID'};
   const goStep = n => {
+    SU_STEP = n;
     document.querySelectorAll('.su-step').forEach(el => { el.hidden = +el.dataset.step !== n; });
     document.querySelectorAll('[data-su-segs] i').forEach((el, i) => { el.className = i < n ? 'on' : ''; });
-    const lab = $('[data-su-lab]'); if(lab) lab.textContent = 'Step ' + n + ' of 3 — ' + SU_LABELS[n];
+    const lab = $('[data-su-lab]'); if(lab) lab.textContent = 'Step ' + n + ' of 3 — ' + ((n === 2 && SU_GOOGLE) ? 'Your username' : SU_LABELS[n]);
   };
   const v1 = () => {
     if(!$('#s-name') || !$('#s-name').value.trim()) return errAt('#s-name', 'Enter your full name.');
@@ -300,6 +301,7 @@ function bindAuth(){
   const applyGoogle = () => {
     if(!SU_GOOGLE) return;
     const nm = $('#s-name'); if(nm && !nm.value.trim() && SU_GOOGLE.name) nm.value = SU_GOOGLE.name;
+    const suEl = $('#s-user'); if(suEl && SU_CLAIMED && !suEl.value.trim()) suEl.value = SU_CLAIMED;
     if(SU_GOOGLE.photo && !SIGNUP_AV){ SIGNUP_AV = SU_GOOGLE.photo; prev(); }
     const pw = $('[data-su-pw]'); if(pw) pw.style.display = 'none';
     const gn = $('[data-su-gnote]'); if(gn) gn.hidden = false;
@@ -309,7 +311,7 @@ function bindAuth(){
       const g = await googleAuth();
       if(g.profile){
         if(g.profile.suspended){ try{ await auth.signOut(); }catch(_){} return toast('This account is suspended. Contact NileDash support.'); }
-        SU_GOOGLE = null;
+        SU_GOOGLE = null; SU_STEP = 1; SU_CLAIMED = '';
         setMe(g.profile);
         lsSet(modeKey(), g.profile.role === 'runner' ? 'runner' : 'requester');
         renderAuth();
@@ -318,8 +320,10 @@ function bindAuth(){
         return;
       }
       SU_GOOGLE = {uid:g.user.uid, email:g.user.email || '', name:g.user.displayName || '', photo:g.user.photoURL || ''};
-      if(fromSignup){ applyGoogle(); goStep(2); toast('Google connected. Now choose your username.'); }
-      else location.hash = '#signup';
+      SU_CLAIMED = g.claimed || '';
+      SU_STEP = 1;
+      if(fromSignup){ applyGoogle(); goStep(1); toast(SU_CLAIMED ? 'Welcome back — finish creating your account. Add your phone number and gender first.' : 'Google connected. Now add your phone number and gender.'); }
+      else { toast('No account found for this Google account yet — let us create your profile.'); location.hash = '#signup'; }
     }catch(e){
       if(e && e.code === 'auth/popup-closed-by-user') return;
       toast(e && e.message ? e.message : 'Google sign-in failed. Try again.');
@@ -357,7 +361,7 @@ function bindAuth(){
         const d = {name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value, avatar:SIGNUP_AV, matric:$('#s-matric').value, idPhoto:SU_ID, gender:(document.querySelector('[name=gender]:checked') || {}).value || ''};
         if(SU_GOOGLE){ d.provider = 'google'; d.guid = SU_GOOGLE.uid; d.gemail = SU_GOOGLE.email; if(!d.avatar && SU_GOOGLE.photo) d.avatar = SU_GOOGLE.photo; }
         await createAccount(d, (document.querySelector('[name=role]:checked') || {}).value || 'requester');
-        SU_GOOGLE = null; SU_ID = '';
+        SU_GOOGLE = null; SU_ID = ''; SU_STEP = 1; SU_CLAIMED = '';
       }
       if(e.target.id === 'signupForm'){ S.next = null; lsSet(modeKey(), (document.querySelector('[name=role]:checked') || {}).value || 'requester'); renderAuth(); }
       toast(e.target.id === 'loginForm' ? 'Logged in' : 'Welcome to NileDash');
@@ -367,10 +371,11 @@ function bindAuth(){
       const msg = x.message || 'Something went wrong. Try again.';
       err(msg);
       if(e.target.id === 'signupForm' && /taken/i.test(msg)) goStep(2);
+      if(e.target.id === 'signupForm' && /phone|gender|full name/i.test(msg)) goStep(1);
       btn.disabled = false; const sp = btn.querySelector('.spin'); sp && sp.remove();
     }
   };
-  if(SU_GOOGLE){ applyGoogle(); goStep(2); }
+  if(SU_GOOGLE){ applyGoogle(); goStep(SU_STEP || 1); }
 }
 document.addEventListener('click', async e => {
   if(e.target.closest('#forgotBtn')) return openForgot();
@@ -1703,7 +1708,7 @@ function render(){
   const r = route(), app = $('#app');
   if(PROTECTED.includes(r)){
     if(!S.authReady){ app.innerHTML = '<div class="empty" style="margin-top:48px">' + ico('loader-circle','spin') + '<p>Loading…</p></div>'; return; }
-    if(!ME){ S.next = r; location.hash = '#login'; return; }
+    if(!ME){ const hh = location.hash.slice(1), hv = hh.split('/')[0]; if(hh && (SECTIONS.includes(hh) || (views[hv] && !PROTECTED.includes(hv)))) return; S.next = r; location.hash = '#login'; return; }
   }
   if((r === 'login' || r === 'signup' || r === 'home') && ME){ if(location.hash === '#home' || location.hash === '' ){ location.replace('#feed'); return; } if(r !== 'home'){ location.hash = '#feed'; return; } }
   if(ME && ROLE_OF[r] && MODE() !== ROLE_OF[r]){ lsSet(modeKey(), ROLE_OF[r]); renderAuth(); }

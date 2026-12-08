@@ -320,9 +320,12 @@ async function googleAuth(){
   const res = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
   const u = res.user;
   let un = null;
-  try{ const m = await db.doc('uids/' + u.uid).get(); if(m.exists) un = m.data().username; }catch(_){}
-  const profile = un ? await getUser(un) : null;
-  return {user: u, username: profile ? un : null, profile};
+  const lookup = async () => { const m = await db.doc('uids/' + u.uid).get(); return (m.exists && m.data()) ? (m.data().username || null) : null; };
+  try{ un = await lookup(); }
+  catch(_){ try{ await new Promise(r => setTimeout(r, 700)); un = await lookup(); }catch(__){ un = null; } }
+  let profile = null;
+  if(un){ try{ profile = await getUser(un); }catch(_){ profile = null; } }
+  return {user: u, username: profile ? un : null, profile, claimed: (!profile && un) ? un : null};
 }
 async function claimUsername(uid, un){
   const ref = db.doc('uids/' + uid);
