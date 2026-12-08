@@ -65,7 +65,7 @@ header{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:
 .hero-copy{display:grid;gap:20px;justify-items:start}
 .hero-copy .lead{font-size:1.15rem;color:var(--muted);max-width:50ch}
 .hero-points{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:8px;font-size:.95rem;font-weight:500}
-.hero-points li{display:grid;grid-template-columns:1.2em 1fr;gap:10px;align-items:start}
+.hero-points li{display:flex;gap:10px;align-items:center}
 .preview{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:20px;display:grid;gap:16px;min-width:0}
 .preview .tag{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .track{display:grid;gap:0;margin:0;padding:0;list-style:none}
@@ -370,7 +370,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .card .ico .ic{width:22px;height:22px}
 .hero{padding:56px 0 40px}
 .preview{border-radius:var(--r-xl);box-shadow:var(--glow);border-color:color-mix(in srgb,var(--brand) 20%,var(--line))}
-.hero-points .ic{color:var(--ok);width:1.2em;height:1.2em;margin-top:.15em}
+.hero-points li{align-items:flex-start}.hero-points .ic{color:var(--ok);margin-top:.2em;width:1.2em;height:1.2em;flex:none}
 .cta-band{border-radius:var(--r-xl)}
 .chip{transition:background .15s}.chip:hover{background:var(--brand-soft)}
 details[open]>p{animation:rise .25s var(--ease)}
