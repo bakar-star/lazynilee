@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="css/styles.css">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#0B5D5A">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A1319">
-</head><body>
+</head><body><a class="skip" href="#app">Skip to content</a>
 <header><div class="bar">
   <a class="logo" id="logoLink" href="#home" aria-label="NileDash home"><span id="logoMark"></span><span>NileDash<small>Campus tasks</small></span></a>
   <nav class="topnav" id="topnav" aria-label="Main"></nav>
@@ -378,6 +378,7 @@ function bindAuth(){
   if(SU_GOOGLE){ applyGoogle(); goStep(SU_STEP || 1); }
 }
 document.addEventListener('click', async e => {
+  if(e.target.closest('.skip')){ e.preventDefault(); const m = document.getElementById('app'); if(m){ m.setAttribute('tabindex','-1'); m.focus(); } return; }
   if(e.target.closest('#forgotBtn')) return openForgot();
   if(e.target.closest('#avPick')) return $('#av-file').click();
   if(e.target.closest('#avDel')){ try{ await patchUser(ME.username, {avatar:''}); await refreshMe(); renderAuth(); render(); toast('Photo removed'); }catch(_){ toast('Could not update your photo.'); } }
