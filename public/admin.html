@@ -15,7 +15,6 @@
 </head><body>
 <header><div class="bar">
   <a class="logo" href="admin.html"><span id="logoMark"></span><span>NileDash<small>Admin</small></span></a>
-  <nav class="adminnav" aria-label="Admin"><a href="index.html"><span id="backIc"></span>Back to site</a></nav>
   <div class="auth" id="auth"></div>
 </div></header>
 <main class="wrap" id="app"></main>
@@ -27,39 +26,12 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/core.js"></script>
-<script>$('#logoMark').innerHTML = LOGO; $('#backIc').outerHTML = ico('arrow-left');
-let adminExists = false;
-async function checkAdmin(){
-  try{
-    if(db) return (await db.doc('admins/_first').get()).exists;
-    else if(lsGet('lazynile_admin', null)) return true;
-    const legacy = await getUser('admin');
-    return !!(legacy && legacy.role === 'admin');
-  }catch(e){
-    return !!(db && e && e.code === 'permission-denied');
-  }
-}
-async function markAdmin(username){
-  if(db){ const b = db.batch(); b.set(db.doc('admins/_first'), {username, at: Date.now()}); b.set(db.doc('admins/' + username), {at: Date.now()}); await b.commit(); await patchUser(username, {role:'admin'}); await refreshMe(); }
-  else lsSet('lazynile_admin', {username, at: Date.now()});
-}
+<script>$('#logoMark').innerHTML = LOGO;
 function renderAuth(){
   $('#auth').innerHTML = ME ? `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">${ico('log-out')}Log out</button>` : '';
 }
 onAuth = () => { renderAuth(); render(); };
 document.addEventListener('click', e => { if(e.target.closest('#themeBtn')){ const t = toggleTheme(); const b = $('#themeBtn'); if(b) b.innerHTML = ico(t === 'dark' ? 'sun' : 'moon'); } });
-function viewSetup(){
-  return pageHead('First-time setup', 'Create the admin account', 'No admin exists yet. The account you create here can see settlements and control promos. Do this before sharing the link.') + `<div class="panel" style="max-width:720px"><form id="setupForm" novalidate>
-    <p class="note" id="authErr" role="alert" hidden></p>
-    <div class="grid2">
-      <label>Full name<input id="a-name" autocomplete="name" required></label>
-      <label>Phone number<input id="a-phone" inputmode="tel" autocomplete="tel" required></label>
-      <label>Username<input id="a-user" autocomplete="username" autocapitalize="none" required></label><span></span>
-      <label>Password <small>At least 6 characters</small><input id="a-pass" type="password" autocomplete="new-password" required></label>
-      <label>Confirm password<input id="a-conf" type="password" autocomplete="new-password" required></label>
-    </div>
-    <div class="cta-row"><button class="btn primary lg" type="submit">Create admin account</button></div></form></div>`;
-}
 function viewLogin(){
   const wrong = ME && ME.role !== 'admin';
   return pageHead('Admins only', 'Admin sign in', 'The settlement ledger is for the NileDash team.') + `<div class="panel" style="max-width:520px"><form id="loginForm" novalidate>
@@ -252,7 +224,7 @@ function render(){
     };
     return;
   }
-  app.innerHTML = adminExists ? viewLogin() : viewSetup();
+  app.innerHTML = viewLogin();
   bindAuthForms(err);
 }
 function bindAuthForms(err){
@@ -260,19 +232,13 @@ function bindAuthForms(err){
   app.onsubmit = async e => {
     e.preventDefault(); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; err('');
     try{
-      if(e.target.id === 'setupForm'){
-        if(await checkAdmin()){ adminExists = true; render(); return; }
-        await createAccount({name:$('#a-name').value, phone:$('#a-phone').value, username:$('#a-user').value, password:$('#a-pass').value, confirm:$('#a-conf').value}, 'admin');
-        await markAdmin(ME.username); adminExists = true; toast('Admin account created');
-      } else {
-        await doLogin($('#l-user').value, $('#l-pass').value);
-        if(ME.role !== 'admin') throw new Error('That account is not an admin.');
-      }
+      await doLogin($('#l-user').value, $('#l-pass').value);
+      if(ME.role !== 'admin') throw new Error('That account is not an admin.');
     }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; }
   };
 }
 subs.add(() => { if(document.activeElement && document.activeElement.closest('form')) return; if(!sigChanged()) return; render(); });
 $('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) signOut(); });
-initData().then(async () => { watchUsers(); await restoreSession(); adminExists = await checkAdmin(); S.authReady = true; renderAuth(); render(); });
+initData().then(async () => { watchUsers(); await restoreSession(); S.authReady = true; renderAuth(); render(); });
 </script>
 </body></html>
