@@ -72,7 +72,7 @@ service cloud.firestore {
       allow get: if isSelf(userId) || isAdmin();
       
       allow list: if isAdmin()
-        || (signedIn() && request.resource.data.get('referredBy', '') == uname());
+        || (signedIn() && resource.data.get('referredBy', '') == uname());
       
       allow create: if isSelf(userId)
         && request.resource.data.role in ['member', 'runner', 'requester']
@@ -126,6 +126,7 @@ service cloud.firestore {
       allow list: if isAdmin() || resource.data.uid == uname() || resource.data.runner.uid == uname() || resource.data.status == 'open';
       allow create: if signedIn()
         && request.resource.data.uid == uname()
+        && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
         && request.resource.data.status == 'open'
         && request.resource.data.id is string && request.resource.data.id.size() <= 64
         && request.resource.data.createdAt is int
@@ -151,6 +152,7 @@ service cloud.firestore {
           && resource.data.uid != uname()
           && request.resource.data.status == 'taken'
           && request.resource.data.runner.uid == uname()
+          && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
           && (resource.data.get('want', '') == '' || request.resource.data.runner.uid == resource.data.want)
           && !request.resource.data.runner.keys().hasAny(['phone', 'bank', 'account', 'accName', 'pin'])
           && !('pin' in request.resource.data)
@@ -192,6 +194,7 @@ service cloud.firestore {
           && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
           && request.resource.data.get('promoDiscount', 0) >= 0
           && request.resource.data.get('promoDiscount', 0) <= request.resource.data.fee
+          && (!changed().hasAny(['promoDiscount', 'fee', 'promoCode']) || request.resource.data.get('promoDiscount', 0) == 0 || validPromo())
           && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
           && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80)))
         

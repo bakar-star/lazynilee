@@ -103,7 +103,7 @@ function analytics(){
     <div class="two" style="margin-top:14px"><div class="panel"><h3>Speed</h3><div class="price-row"><span>Average time to accept</span><b>${acc.length ? durFmt(avg(acc)) : '—'}</b></div><div class="price-row"><span>Median time to accept</span><b>${acc.length ? durFmt(med(acc)) : '—'}</b></div><div class="price-row"><span>Accepted within 10 min</span><b>${acc.length ? Math.round(fast / acc.length * 100) + '%' : '—'}</b></div><div class="price-row"><span>Average accept to delivered</span><b>${del.length ? durFmt(avg(del)) : '—'}</b></div></div>
     <div class="panel"><h3>Order outcomes</h3><div class="price-row"><span>Delivered</span><b>${done.length}</b></div><div class="price-row"><span>Cancelled</span><b>${cancelled}</b></div><div class="price-row"><span>Expired with no courier</span><b>${expired}</b></div><div class="price-row"><span>Open right now</span><b>${openNow}</b></div><div class="price-row"><span>Completion rate</span><b>${closed ? Math.round(done.length / closed * 100) + '%' : '—'}</b></div><div class="price-row"><span>Reposted or bumped</span><b>${reposted}</b></div><div class="price-row"><span>Courier cancellations and no-shows</span><b>${drops}</b></div></div></div></section>`;
 }
-const matricOf = u => String((S.private[u.username] || {}).matric || u.matric || '').toUpperCase();
+const matricOf = u => String(privateOf(u.username).matric || u.matric || '').toUpperCase();
 const dupMatric = u => matricOf(u) ? S.users.filter(x => x.username !== u.username && matricOf(x) === matricOf(u)) : [];
 const vBadge = u => u.vstatus === 'verified' ? '<span class="badge b-done">Verified</span>' : u.vstatus === 'pending' ? '<span class="badge b-open">Pending</span>' : u.vstatus === 'rejected' ? '<span class="badge b-cancelled">Rejected</span>' : '<span class="badge">Not submitted</span>';
 function queues(){
@@ -111,16 +111,9 @@ function queues(){
   const vq = pend.map(u => { const d = dupMatric(u); return `<div class="q"><div class="q-h"><b>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></b>${vBadge(u)}</div>
     <div class="meta"><span>Phone: <b>${esc(u.phone)}</b></span><span>Gender: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(matricOf(u) || '—')}</b></span></div>
     ${d.length ? `<p class="note bad">The same matric number is on ${d.map(x => '@' + esc(x.username)).join(', ')}. Check before approving.</p>` : ''}
-    ${(S.private[u.username] || {}).idPhoto || u.idPhoto ? `<img class="idthumb" src="${esc((S.private[u.username] || {}).idPhoto || u.idPhoto)}" alt="Student ID submitted by ${esc(u.name)}">` : '<p class="hint">No ID photo attached.</p>'}
+    ${privateOf(u.username).idPhoto || u.idPhoto ? `<img class="idthumb" src="${esc(privateOf(u.username).idPhoto || u.idPhoto)}" alt="Student ID submitted by ${esc(u.name)}">` : '<p class="hint">No ID photo attached.</p>'}
     <div class="actions"><button class="btn primary sm" data-vok="${esc(u.username)}">${ico('check')}Verify</button><button class="btn sm" data-vno="${esc(u.username)}">${ico('x')}Reject</button></div></div>`; }).join('');
-  const fp = S.users.filter(u => u.femaleStatus === 'pending'), fa = S.users.filter(u => u.femaleStatus === 'approved');
-  const fq = fp.map(u => `<div class="q"><div class="q-h"><b>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></b>${vBadge(u)}</div>
-    <div class="meta"><span>Gender on signup: <b>${esc(u.gender || 'not set')}</b></span><span>Matric: <b>${esc(matricOf(u) || '—')}</b></span></div>
-    ${u.gender !== 'female' ? '<p class="note bad">This account did not say female at signup, so it cannot be cleared.</p>' : u.vstatus !== 'verified' ? '<p class="note">Not student-verified yet. Verify the matric number first.</p>' : ''}
-    <div class="actions"><button class="btn primary sm" data-fok="${esc(u.username)}" ${u.gender !== 'female' ? 'disabled' : ''}>${ico('check')}Clear for female hostels</button><button class="btn sm" data-fno="${esc(u.username)}">${ico('x')}Decline</button></div></div>`).join('');
-  const fl = fa.map(u => `<div class="price-row"><span>${esc(u.name)} <small class="muted">@${esc(u.username)}</small></span><button class="btn sm" data-frev="${esc(u.username)}">Revoke</button></div>`).join('');
-  return `<section class="admin-sec"><h2>Courier verification${pend.length ? ' (' + pend.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Check the matric number against the student record, then verify. ${S.users.filter(u => u.vstatus === 'verified').length} verified so far.${REQUIRE_VERIFIED ? '' : ' Verification is optional for now. Set REQUIRE_VERIFIED to true in core.js to make it a must.'}</p>${vq ? `<div class="queue">${vq}</div>` : '<div class="empty"><p>Nobody is waiting for verification.</p></div>'}</section>
-  <section class="admin-sec"><h2>Female hostel clearance${fp.length ? ' (' + fp.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Only approved female couriers see inside-hostel orders for female hostels.</p>${fq ? `<div class="queue">${fq}</div>` : '<div class="empty"><p>No clearance requests.</p></div>'}${fl ? `<div class="panel" style="margin-top:12px"><h3>Cleared couriers (${fa.length})</h3>${fl}</div>` : ''}</section>`;
+  return `<section class="admin-sec"><h2>Courier verification${pend.length ? ' (' + pend.length + ')' : ''}</h2><p class="hint" style="margin-bottom:10px">Check the matric number against the student record, then verify. ${S.users.filter(u => u.vstatus === 'verified').length} verified so far.${REQUIRE_VERIFIED ? '' : ' Verification is optional for now. Set REQUIRE_VERIFIED to true in core.js to make it a must.'}</p>${vq ? `<div class="queue">${vq}</div>` : '<div class="empty"><p>Nobody is waiting for verification.</p></div>'}</section>`;
 }
 function auditPanel(){
   const rows = (S.audit || []).slice(0, 50).map(e => `<tr><td>${new Date(e.at).toLocaleString('en-NG', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'})}</td><td>@${esc(e.by)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td><td>${esc(e.detail)}</td></tr>`).join('');
@@ -224,9 +217,6 @@ function render(){
         const ua = (un, patch, msg) => patchUser(un, patch).then(() => toast(msg));
         if(t.dataset.vok) { logAudit('verified courier', t.dataset.vok); await ua(t.dataset.vok, {vstatus:'verified'}, 'Courier verified'); }
         if(t.dataset.vno) { logAudit('rejected courier verification', t.dataset.vno); await ua(t.dataset.vno, {vstatus:'rejected'}, 'Verification rejected'); }
-        if(t.dataset.fok) { logAudit('approved female-hostel clearance', t.dataset.fok); await ua(t.dataset.fok, {femaleStatus:'approved'}, 'Cleared for female hostels'); }
-        if(t.dataset.fno) { logAudit('declined female-hostel clearance', t.dataset.fno); await ua(t.dataset.fno, {femaleStatus:'rejected'}, 'Request declined'); }
-        if(t.dataset.frev) { logAudit('revoked female-hostel clearance', t.dataset.frev); await ua(t.dataset.frev, {femaleStatus:''}, 'Clearance revoked'); }
         if(t.dataset.susp || t.dataset.restore){
           const un = t.dataset.susp || t.dataset.restore, u = await getUser(un);
           if(!u) return toast('No user with that username.'); if(u.role === 'admin') return toast("You can't suspend an admin.");
