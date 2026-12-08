@@ -65,7 +65,7 @@ header{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:
 .hero-copy{display:grid;gap:20px;justify-items:start}
 .hero-copy .lead{font-size:1.15rem;color:var(--muted);max-width:50ch}
 .hero-points{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:8px;font-size:.95rem;font-weight:500}
-.hero-points li{display:flex;gap:10px;align-items:center}
+.hero-points li{display:grid;grid-template-columns:1.2em 1fr;gap:10px;align-items:start}
 .preview{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:20px;display:grid;gap:16px;min-width:0}
 .preview .tag{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .track{display:grid;gap:0;margin:0;padding:0;list-style:none}
@@ -169,7 +169,7 @@ textarea{min-height:90px;resize:vertical}
 .empty h3{color:var(--ink)}
 .note{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:11px 14px;font-size:.88rem;font-weight:500;margin-bottom:14px}
 
-.tbl{overflow-x:auto;overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.tbl{overflow-x:auto;overscroll-behavior-x:contain;max-width:100%;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 table{border-collapse:collapse;width:100%;min-width:680px;font-size:.9rem}
 th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);background:var(--bg);font-weight:700}
@@ -235,7 +235,7 @@ footer .about{color:var(--muted);max-width:38ch;margin-top:12px}
   input,select,textarea{font-size:16px}
   .wrap>section:not(.admin-sec){margin-block:48px}
   .hero{padding:24px 0 24px}
-  .hero-copy .cta-row{width:100%}.hero-copy .cta-row .btn{flex:1}
+  .hero-copy .cta-row{width:100%;flex-direction:column}.hero-copy .cta-row .btn{width:100%}
   .pagehead{padding:26px 0 18px;margin-bottom:20px}
   .panel{padding:18px}
   .order{padding:16px}
@@ -279,7 +279,7 @@ footer .about{color:var(--muted);max-width:38ch;margin-top:12px}
 footer.mini{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:28px 0;color:var(--muted);font-size:.85rem}
 @media(max-width:760px){.dash{grid-template-columns:1fr}.qa-c{padding:14px}.qa-c b{font-size:1rem}}
 
-.rstrip{display:flex;align-items:center;gap:14px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin-bottom:10px;overflow-x:auto}
+.rstrip{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin-bottom:10px;overflow-x:auto}
 .rstrip div{display:grid;gap:1px;min-width:70px}.rstrip b{font:700 1rem var(--f-display)}.rstrip span{font-size:.74rem;color:var(--muted)}.rstrip .btn{flex:none}
 .lb{margin-bottom:14px;font-size:.9rem}.lb summary{cursor:pointer;color:var(--muted);padding:4px 2px}
 .toolbar{overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px}.toolbar .pill-btn{flex:none;white-space:nowrap}
@@ -370,7 +370,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);b
 .card .ico .ic{width:22px;height:22px}
 .hero{padding:56px 0 40px}
 .preview{border-radius:var(--r-xl);box-shadow:var(--glow);border-color:color-mix(in srgb,var(--brand) 20%,var(--line))}
-.hero-points li{align-items:flex-start}.hero-points .ic{color:var(--ok);margin-top:.2em;width:1.2em;height:1.2em;flex:none}
+.hero-points .ic{color:var(--ok);width:1.2em;height:1.2em;margin-top:.15em}
 .cta-band{border-radius:var(--r-xl)}
 .chip{transition:background .15s}.chip:hover{background:var(--brand-soft)}
 details[open]>p{animation:rise .25s var(--ease)}
@@ -649,3 +649,8 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
 .ticks svg{width:15px;height:15px;flex:none}
 .ticks svg+svg{margin-left:-8px}
 .ticks.seen{color:var(--ok)}
+
+/* Mobile fit safety: long words, user menu width, tiny-screen stats */
+.order,.post,.card{overflow-wrap:break-word}
+.menu-pop{max-width:calc(100vw - 32px)}
+@media (max-width:360px){.stats{grid-template-columns:1fr}}
