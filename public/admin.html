@@ -46,7 +46,7 @@ function stats(){
   const projects = S.projects || [], circles = S.circles || [], posts = S.posts || [], users = S.users || [];
   const done = projects.reduce((a, p) => a + (p.tasks || []).filter(t => t.done).length, 0);
   const total = projects.reduce((a, p) => a + (p.tasks || []).length, 0);
-  const crew = projects.reduce((a, p) => a + (p.members || []).length, 0);
+  const crew = projects.reduce((a, p) => a + crewSize(p.members), 0);
   const remixes = projects.filter(p => p.remixedFrom).length;
   const shipped = projects.filter(p => p.status === 'shipped').length;
   const showcased = projects.filter(p => p.status === 'showcase' || p.status === 'shipped').length;
@@ -56,7 +56,7 @@ function stats(){
 function overview(){
   const s = stats();
   const roles = {};
-  s.projects.forEach(p => (p.members || []).forEach(m => { roles[m.role] = (roles[m.role] || 0) + 1; }));
+  s.projects.forEach(p => crewList(p.members).forEach(m => { roles[m.role] = (roles[m.role] || 0) + 1; }));
   const cats = {};
   s.projects.forEach(p => { cats[p.category || 'Other'] = (cats[p.category || 'Other'] || 0) + 1; });
   const today = s.projects.filter(p => (p.createdAt || 0) > Date.now() - 7 * 864e5).length;
@@ -79,7 +79,7 @@ const match = (p, fields) => !q || fields.join(' ').toLowerCase().includes(q.toL
 function projectsTab(){
   const list = (S.projects || []).filter(p => match(p, [p.title, p.owner, p.ownerName, p.category, p.problem || ''])).sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
   const rows = list.map(p => `<div class="q"><div class="q-h"><b>${esc(p.title)}</b>${pbdg(p.status)}</div>
-    <div class="meta"><span>Owner: <b>@${esc(p.owner)}</b></span><span>${esc(p.category || '—')}</span><span>${(p.members||[]).length} in crew</span><span>${progressOf(p)}% forged</span><span>${(p.members||[]).map(m => m.role).join(' · ') || ''}</span></div>
+    <div class="meta"><span>Owner: <b>@${esc(p.owner)}</b></span><span>${esc(p.category || '—')}</span><span>${crewSize(p.members)} in crew</span><span>${progressOf(p)}% forged</span><span>${crewList(p.members).map(m => m.role).join(' · ') || ''}</span></div>
     <p class="hint" style="margin:6px 0">${esc((p.problem || p.desc || '').slice(0, 220))}</p>
     ${p.remixedFrom ? `<p class="hint">${ico('sparkles')} Remixed from “${esc(p.remixedFrom.title)}” by ${esc(p.remixedFrom.by)}</p>` : ''}
     <div class="actions"><a class="btn sm" href="#project/${esc(p.id)}" data-open="${esc(p.id)}">Open space</a><button class="btn sm" type="button" data-ostatus="${esc(p.id)}">Set status</button><button class="btn danger sm" type="button" data-delproj="${esc(p.id)}">Delete</button></div></div>`).join('');
@@ -88,7 +88,7 @@ function projectsTab(){
 function circlesTab(){
   const list = (S.circles || []).filter(c => match(c, [c.name, c.owner, c.ownerName, c.subject, c.desc || ''])).sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
   const rows = list.map(c => `<div class="q"><div class="q-h"><b>${esc(c.name)}</b><span class="badge b-open">${ico('book-open')}Circle</span></div>
-    <div class="meta"><span>Owner: <b>@${esc(c.owner)}</b></span><span>${esc(c.subject || '—')}</span><span>${(c.members||[]).length} members</span></div>
+    <div class="meta"><span>Owner: <b>@${esc(c.owner)}</b></span><span>${esc(c.subject || '—')}</span><span>${crewSize(c.members)} members</span></div>
     <p class="hint" style="margin:6px 0">${esc((c.desc || '').slice(0, 220))}</p>
     <div class="actions"><a class="btn sm" href="#circle/${esc(c.id)}" data-open="${esc(c.id)}">Open circle</a><button class="btn danger sm" type="button" data-delcircle="${esc(c.id)}">Delete</button></div></div>`).join('');
   return `<section class="admin-sec"><h2>Study circles (${list.length})</h2>${rows ? `<div class="queue">${rows}</div>` : '<div class="empty"><p>No circles yet.</p></div>'}</section>`;

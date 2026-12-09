@@ -26,8 +26,8 @@ const notify = () => subs.forEach(f => f());
 let _renderSig = '';
 function dataSignature(){
   try{
-    const prj = S.projects.map(p => p.id + (p.updatedAt||0) + (p.members||[]).length + (p.tasks||[]).filter(t=>t.done).length + (p.likes||[]).length + p.status).join(',');
-    const cir = S.circles.map(c => c.id + (c.updatedAt||0) + (c.members||[]).length).join(',');
+    const prj = S.projects.map(p => p.id + (p.updatedAt||0) + crewSize(p.members) + (p.tasks||[]).filter(t=>t.done).length + (p.likes||[]).length + p.status).join(',');
+    const cir = S.circles.map(c => c.id + (c.updatedAt||0) + crewSize(c.members)).join(',');
     const pst = S.posts.length + ':' + (S.posts[0] ? S.posts[0].id : '') + ':' + S.posts.reduce((a, p) => a + (p.likes ? p.likes.length : 0) + (p.replies ? p.replies.length : 0), 0);
     const sup = S.support.length + ':' + S.support.reduce((a, s) => a + ((s.status || '')[0] || ''), '');
     const fr = S.friendships.map(f => f.status).join(',');
@@ -456,7 +456,7 @@ function chatWatch(oid, cb){
 }
 async function chatSend(m){
   if(db){ await db.doc('messages/' + m.id).set(m);
-    if(!m.sys){ const p = S.projects.find(x => x.id === m.oid); const c = S.circles.find(x => x.id === m.oid); const mem = p ? (p.members||[]).map(x=>x.uid) : c ? (c.members||[]).map(x=>x.uid) : []; if(mem.length) db.doc('lastmsg/' + m.oid).set({oid:m.oid, at:m.at, uid:m.uid, mid:m.id, members:mem}).catch(() => {}); }
+    if(!m.sys){ const p = S.projects.find(x => x.id === m.oid); const c = S.circles.find(x => x.id === m.oid); const mem = p ? crewList(p.members).map(x=>x.uid) : c ? crewList(c.members).map(x=>x.uid) : []; if(mem.length) db.doc('lastmsg/' + m.oid).set({oid:m.oid, at:m.at, uid:m.uid, mid:m.id, members:mem}).catch(() => {}); }
     return; }
   const list = lsGet(chatKey(m.oid), []); list.push(m);
   localStorage.setItem(chatKey(m.oid), JSON.stringify(list));
@@ -469,7 +469,7 @@ function unread(oid){
   const last = db ? S.lastMsg[oid] : (lsGet(chatKey(oid), []).slice(-1)[0]);
   return !!(last && last.uid !== ME.username && last.at > (lsGet(readKey(), {})[oid] || 0));
 }
-const unreadCount = () => ME ? [...S.projects, ...S.circles].filter(x => (x.members||[]).some(m => m.uid === ME.username) && unread(x.id)).length : 0;
+const unreadCount = () => ME ? [...S.projects, ...S.circles].filter(x => isMember(x, ME.username) && unread(x.id)).length : 0;
 const QUEUE = [];
 async function flushQueue(){ while(QUEUE.length){ try{ await chatSend(QUEUE[0]); QUEUE.shift(); }catch(e){ return; } } }
 let _offlineShown = false;
@@ -572,11 +572,21 @@ if('serviceWorker' in navigator){
 }
 /* ---- Forge helpers ---- */
 const progressOf = p => { const t = p.tasks || []; return t.length ? Math.round(t.filter(x => x.done).length / t.length * 100) : 0; };
-const isMember = (p, uid) => (p.members || []).some(m => m.uid === uid);
-const myRole = (p, uid) => { const m = (p.members || []).find(m => m.uid === uid); return m ? m.role : ''; };
+// Crew members are stored as a map keyed by username: { amina: {name, role, at} }.
+// The map shape is what lets the security rules allow exactly one join or leave.
+const crewSize = m => (m && typeof m === 'object' && !Array.isArray(m)) ? Object.keys(m).length : Array.isArray(m) ? m.length : 0;
+const crewList = m => {
+  if(!m) return [];
+  if(Array.isArray(m)) return m.map(x => ({uid:x.uid, name:x.name, role:x.role || ''}));
+  return Object.entries(m).map(([uid, v]) => ({uid, name:(v && v.name) || uid, role:(v && v.role) || ''}));
+};
+const crewAdd = (m, uid, name, role) => ({...crewList(m).reduce((a, x) => { a[x.uid] = {name:x.name, role:x.role}; return a; }, {}), [uid]: {name, role}});
+const crewDrop = (m, uid) => { const o = {...(m || {})}; delete o[uid]; return o; };
+const isMember = (p, uid) => !!(p.members && p.members[uid]);
+const myRole = (p, uid) => ((p.members || {})[uid] || {}).role || '';
 const skillMatch = (p, me) => { const mine = (me && me.skills) || []; return (p.skillsNeeded || []).filter(s => mine.includes(s)); };
-const openRoles = p => ROLES.filter(r => !(p.members || []).some(m => m.role === r));
-const checkinStreak = p => { const c = p.checkins || {}; let n = 0; (p.members||[]).forEach(m => { const last = c[m.uid] || 0; if(last && Date.now() - last < 7*864e5) n++; }); return n; };
+const openRoles = p => ROLES.filter(r => !crewList(p.members).some(m => m.role === r));
+const checkinStreak = p => { const c = p.checkins || {}; let n = 0; crewList(p.members).forEach(m => { const last = c[m.uid] || 0; if(last && Date.now() - last < 7*864e5) n++; }); return n; };
 function deriveNotifs(me, projects, circles, posts, friendships, dms, now){
   if(!me || !me.username) return [];
   now = now || Date.now();

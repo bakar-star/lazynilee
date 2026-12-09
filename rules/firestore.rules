@@ -25,23 +25,16 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/settings/main).data;
     }
 
-    // A space is a project or a study circle; both carry members [{uid, name}].
+    // A space is a project or a study circle. Crew members are stored as a map
+    // keyed by username: members = { "<username>": { name, role, at } }.
+    // Rules cannot loop over a list, but they can ask whether a map has a key.
     function spaceOf(oid) {
       return exists(/databases/$(database)/documents/projects/$(oid))
         ? get(/databases/$(database)/documents/projects/$(oid)).data
         : get(/databases/$(database)/documents/circles/$(oid)).data;
     }
-    function memberUids(members) {
-      return members.map(function (m) { return m.uid; });
-    }
     function isMember(oid) {
-      return signedIn() && uname() in memberUids(spaceOf(oid).members);
-    }
-    function isSpaceOwner(oid) {
-      return signedIn() && spaceOf(oid).owner == uname();
-    }
-    function projectOf(id) {
-      return get(/databases/$(database)/documents/projects/$(id)).data;
+      return signedIn() && uname() in spaceOf(oid).members;
     }
 
     /* ---------------- people ---------------- */
@@ -112,14 +105,15 @@ service cloud.firestore {
     /* ---------------- forge spaces ---------------- */
     // A project = title, problem, description, category, status,
     // skills needed, crew roles, milestones and weekly check-ins.
+    // Crew: members map keyed by username. Joining writes only your own key.
     match /projects/{id} {
       allow get: if signedIn();
       allow list: if signedIn() && request.query.limit <= 100;
 
       function validCrew(members) {
-        return members is list && members.size() >= 1 && members.size() <= 12
-          && members[0].uid is string
-          && memberUids(members)[0] == request.resource.data.owner;
+        return members is map
+          && members.size() >= 1 && members.size() <= 12
+          && members[request.resource.data.owner].role in ['Lead', 'Builder', 'Researcher', 'Designer', 'Storyteller'];
       }
       function validTasks(tasks) {
         return tasks is list && tasks.size() <= 100;
@@ -135,10 +129,29 @@ service cloud.firestore {
           && validCrew(request.resource.data.members)
           && validTasks(request.resource.data.tasks);
       }
+      // Joining a crew: adds exactly your own key, with a crew role, and
+      // leaves every other member untouched.
+      function joining(members) {
+        return members.size() == resource.data.members.size() + 1
+          && members.size() <= 12
+          && !(uname() in resource.data.members)
+          && members.diff(resource.data.members).affectedKeys().hasOnly([uname()])
+          && members[uname()].role in ['Lead', 'Builder', 'Researcher', 'Designer', 'Storyteller'];
+      }
+      // Leaving a crew: removes exactly your own key. The owner cannot leave.
+      function leaving(members) {
+        return members.size() == resource.data.members.size() - 1
+          && uname() in resource.data.members
+          && resource.data.owner != uname()
+          && resource.data.members.diff(members).affectedKeys().hasOnly([uname()]);
+      }
 
       allow create: if signedIn()
         && request.resource.data.owner == uname()
         && validShape()
+        && request.resource.data.members[uname()].role == 'Lead'
+        && request.resource.data.members[uname()].name is string
+        && request.resource.data.members[uname()].name.size() <= 80
         && exists(/databases/$(database)/documents/users/$(uname()))
         && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
         && request.resource.data.get('desc', '').size() <= 2000
@@ -146,24 +159,6 @@ service cloud.firestore {
         && request.resource.data.get('skillsNeeded', []).size() <= 12
         && request.resource.data.get('likes', []).size() == 0
         && request.resource.data.keys().hasAll(['id', 'title', 'category', 'status', 'owner', 'members', 'tasks', 'createdAt', 'updatedAt']);
-
-      // Joining a crew: adds exactly yourself, with a crew role.
-      function joining(members) {
-        return members.size() == resource.data.members.size() + 1
-          && members.size() <= 12
-          && memberUids(resource.data.members).hasAll(memberUids(members))
-          && uname() in memberUids(members)
-          && !(uname() in memberUids(resource.data.members))
-          && members[members.size() - 1].role in ['Lead', 'Builder', 'Researcher', 'Designer', 'Storyteller'];
-      }
-      // Leaving a crew: removes exactly yourself (the owner cannot leave).
-      function leaving(members) {
-        return members.size() == resource.data.members.size() - 1
-          && memberUids(members).hasAll(memberUids(request.resource.data.members))
-          && uname() in memberUids(resource.data.members)
-          && !(uname() in memberUids(members))
-          && resource.data.owner != uname();
-      }
 
       allow update: if isAdmin() || (signedIn()
         && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
@@ -175,7 +170,7 @@ service cloud.firestore {
         && validCrew(request.resource.data.members)
         && validTasks(request.resource.data.tasks)
         && (
-          // Owner edits the space.
+          // The owner edits the space.
           (resource.data.owner == uname()
             && changed().hasOnly(['title', 'problem', 'desc', 'status', 'skillsNeeded', 'tasks',
                                   'likes', 'checkins', 'members', 'rolesOpen', 'updatedAt', 'showcasedAt'])
@@ -208,10 +203,8 @@ service cloud.firestore {
     }
 
     // A study circle = course group with a chat. No milestones, no payments.
+    // Members are a map keyed by username, same as a project crew.
     match /circles/{id} {
-      function cMembers() {
-        return request.resource.data.members;
-      }
       allow get: if signedIn();
       allow list: if signedIn() && request.query.limit <= 100;
 
@@ -222,8 +215,9 @@ service cloud.firestore {
         && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80
         && request.resource.data.get('desc', '').size() <= 2000
         && request.resource.data.get('subject', '').size() <= 80
-        && cMembers() is list && cMembers().size() == 1
-        && cMembers()[0].uid == uname()
+        && request.resource.data.members is map
+        && request.resource.data.members.size() == 1
+        && uname() in request.resource.data.members
         && exists(/databases/$(database)/documents/users/$(uname()));
 
       allow update: if isAdmin() || (signedIn()
@@ -231,20 +225,22 @@ service cloud.firestore {
         && request.resource.data.owner == resource.data.owner
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.name is string
-        && ((resource.data.owner == uname()
-              && changed().hasOnly(['name', 'desc', 'subject', 'members', 'updatedAt'])
-              && request.resource.data.name.size() <= 80
-              && request.resource.data.get('desc', '').size() <= 2000)
-            || (changed().hasOnly(['members', 'updatedAt'])
-              && ((request.resource.data.members.size() == resource.data.members.size() + 1
-                   && memberUids(resource.data.members).hasAll(memberUids(request.resource.data.members))
-                   && uname() in memberUids(request.resource.data.members)
-                   && !(uname() in memberUids(resource.data.members))
-                   && request.resource.data.members.size() <= 100)
-                || (request.resource.data.members.size() == resource.data.members.size() - 1
-                   && memberUids(request.resource.data.members).hasAll(memberUids(resource.data.members))
-                   && uname() in memberUids(resource.data.members)
-                   && !(uname() in memberUids(request.resource.data.members)))))));
+        && request.resource.data.members is map
+        && (
+          (resource.data.owner == uname()
+            && changed().hasOnly(['name', 'desc', 'subject', 'members', 'updatedAt'])
+            && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80
+            && request.resource.data.get('desc', '').size() <= 2000
+            && request.resource.data.get('subject', '').size() <= 80)
+          || (changed().hasOnly(['members', 'updatedAt'])
+            && ((request.resource.data.members.size() == resource.data.members.size() + 1
+                 && request.resource.data.members.size() <= 100
+                 && !(uname() in resource.data.members)
+                 && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uname()]))
+              || (request.resource.data.members.size() == resource.data.members.size() - 1
+                 && uname() in resource.data.members
+                 && resource.data.members.diff(request.resource.data.members).affectedKeys().hasOnly([uname()])))
+        )));
 
       allow delete: if isAdmin() || (signedIn() && resource.data.owner == uname());
     }
@@ -403,7 +399,11 @@ service cloud.firestore {
     match /private/{uid} {
       allow get: if isSelf(uid) || isAdmin();
       allow list: if isAdmin();
-      allow create, update: if isAdmin() || (isSelf(uid)
+      // Kept for the account page's private notes; there is no ID photo any more.
+      allow create: if isAdmin() || (isSelf(uid)
+        && request.resource.data.keys().hasOnly(['notes'])
+        && (!('notes' in request.resource.data) || request.resource.data.notes.size() <= 2000));
+      allow update: if isAdmin() || (isSelf(uid)
         && changed().hasOnly(['notes'])
         && (!('notes' in request.resource.data) || request.resource.data.notes.size() <= 2000));
       allow delete: if isSelf(uid) || isAdmin();

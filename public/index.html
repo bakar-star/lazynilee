@@ -455,7 +455,7 @@ function compressImage(file, lim = 600000){
 /* ---- Social helpers ---- */
 function nameOfUser(uid){
   const pf = (S.profiles || {})[uid]; if(pf && pf.name) return pf.name;
-  const p = S.projects.find(x => (x.members||[]).some(m => m.uid === uid)); if(p) return (p.members.find(m => m.uid === uid) || {}).name || uid;
+  const p = S.projects.find(x => isMember(x, uid)); if(p) return ((p.members || {})[uid] || {}).name || uid;
   const post = S.posts.find(x => x.uid === uid); if(post) return post.name;
   const th = dmThreads()[pairIdOf(ME.username, uid)]; if(th && th.names && th.names[uid]) return th.names[uid];
   const fs = myFriendships().find(f => f.members.includes(uid)); if(fs) return fs.from === uid ? fs.fromName : fs.toName;
@@ -602,7 +602,7 @@ function projectCard(p){
     <p>${esc(p.problem || p.desc || '').slice(0, 140)}${(p.problem || p.desc || '').length > 140 ? '…' : ''}</p>
     ${p.remixedFrom ? `<p class="hint">${ico('sparkles')} Remixed from <button type="button" class="linkbtn" data-proj="${esc(p.remixedFrom.id)}">${esc(p.remixedFrom.title)}</button> by ${esc(p.remixedFrom.by)}</p>` : ''}
     <div class="pbar"><span class="pbar-fill" style="width:${prog}%"></span></div>
-    <div class="meta"><span>${prog}% forged</span><span>${(p.tasks||[]).filter(t=>t.done).length}/${(p.tasks||[]).length} milestones</span><span>${(p.members||[]).length} in crew</span></div>
+    <div class="meta"><span>${prog}% forged</span><span>${(p.tasks||[]).filter(t=>t.done).length}/${(p.tasks||[]).length} milestones</span><span>${crewSize(p.members)} in crew</span></div>
     <div class="chips">${(p.skillsNeeded||[]).slice(0,4).map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div>
     <div class="meta">${match.length ? `<span class="match">${ico('zap')}You match ${match.length} skill${match.length>1?'s':''}</span>` : ''}${open.length ? `<span class="hint">Open: ${open.slice(0,2).join(', ')}${open.length>2 ? ' +' + (open.length-2) : ''}</span>` : ''}</div>
     <div class="actions"><a class="btn sm primary" href="#project/${esc(p.id)}">${member ? 'Open space' : 'View project'}</a><button class="btn sm like-btn${(p.likes||[]).includes(ME.username) ? ' liked' : ''}" type="button" data-plike="${esc(p.id)}">${ico('heart')}${(p.likes||[]).length ? ' ' + p.likes.length : ''}</button></div>
@@ -614,7 +614,7 @@ function circleCard(c){
     <div class="proj-top"><span class="tag">${ico('book-open')} Study circle</span></div>
     <h3><a href="#circle/${esc(c.id)}" class="card-link">${esc(c.name)}</a></h3>
     <p>${esc(c.desc || '').slice(0, 140)}${(c.desc||'').length > 140 ? '…' : ''}</p>
-    <div class="meta"><span>${(c.members||[]).length} members</span><span>${esc(c.subject || '')}</span></div>
+    <div class="meta"><span>${crewSize(c.members)} members</span><span>${esc(c.subject || '')}</span></div>
     <div class="actions"><a class="btn sm primary" href="#circle/${esc(c.id)}">${member ? 'Open circle' : 'View circle'}</a></div>
   </article>`;
 }
@@ -750,7 +750,7 @@ function bindCreate(){
           category: $('#c-cat').value, status: $('#c-status').value,
           skillsNeeded: [...document.querySelectorAll('[name=need]:checked')].map(x => x.value),
           owner: ME.username, ownerName: ME.name,
-          members: [{uid: ME.username, name: ME.name, role: 'Lead'}],
+          members: {[ME.username]: {name: ME.name, role: 'Lead'}},
           tasks: milestones.map((t,i) => ({id:'t'+i+Date.now().toString(36), title: t.slice(0,120), done:false, by:'', at:0})),
           likes: [], checkins: {[ME.username]: Date.now()},
           createdAt: Date.now(), updatedAt: Date.now(), remixedFrom: null
@@ -764,7 +764,7 @@ function bindCreate(){
           id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,5),
           name: name.slice(0,80), subject: $('#cc-subject').value.trim().slice(0,80), desc: $('#cc-desc').value.trim().slice(0,1000),
           owner: ME.username, ownerName: ME.name,
-          members: [{uid: ME.username, name: ME.name}],
+          members: {[ME.username]: {name: ME.name, role: 'Member'}},
           createdAt: Date.now(), updatedAt: Date.now()
         };
         await putCircle(c);
@@ -780,7 +780,7 @@ function viewProject(){
   if(!p) return pageHead('Project', 'Project not found', '') + `<div class="panel"><p class="hint">This project may have been deleted.</p><div class="cta-row"><a class="btn primary" href="#discover">Discover projects</a></div></div>`;
   const member = isMember(p, ME.username), owner = p.owner === ME.username, prog = progressOf(p), match = skillMatch(p, ME), open = openRoles(p);
   const tasks = p.tasks || [];
-  const crew = (p.members || []).map(m => `<div class="f-row"><span class="chatav">${avHTML(m.name, '')}${isOnline(m.uid) ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><b>${esc(m.name)}</b> <small class="muted">@${esc(m.uid)} · ${esc(m.role)}</small></span><span class="fr-acts">${m.uid === ME.username ? '<span class="hint">You</span>' : `<button class="btn sm" type="button" data-prof="${esc(m.uid)}">Profile</button>`}</span></div>`).join('');
+  const crew = crewList(p.members).map(m => `<div class="f-row"><span class="chatav">${avHTML(m.name, '')}${isOnline(m.uid) ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><b>${esc(m.name)}</b> <small class="muted">@${esc(m.uid)} · ${esc(m.role)}</small></span><span class="fr-acts">${m.uid === ME.username ? '<span class="hint">You</span>' : `<button class="btn sm" type="button" data-prof="${esc(m.uid)}">Profile</button>`}</span></div>`).join('');
   const taskRows = tasks.length ? tasks.map(t => `<div class="task-row"><label class="check"><input type="checkbox" data-task="${esc(t.id)}"${t.done ? ' checked' : ''}${member ? '' : ' disabled'}><span class="${t.done ? 'done' : ''}">${esc(t.title)}${t.done && t.by ? ` <small class="muted">· ${esc(t.by)} · ${ago(t.at)}</small>` : ''}</span></label>${member && owner ? `<button class="icon-btn sm" type="button" data-deltask="${esc(t.id)}" aria-label="Delete milestone">${ico('trash-2')}</button>` : ''}</div>`).join('') : '<p class="hint">No milestones yet. Add the first one below.</p>';
   return pageHead('Forge Space', esc(p.title), '') + `
   <div class="two">
@@ -808,7 +808,7 @@ function viewProject(){
       </div>
     </div>
     <div>
-      <div class="panel"><div class="panel-h"><h3>Crew (${(p.members||[]).length})</h3></div>${crew}</div>
+      <div class="panel"><div class="panel-h"><h3>Crew (${crewSize(p.members)})</h3></div>${crew}</div>
       <div class="panel"><h3>About this space</h3><div class="price-row"><span>Started by</span><b>${esc(p.ownerName)} (@${esc(p.owner)})</b></div><div class="price-row"><span>Created</span><b>${ago(p.createdAt)}</b></div><div class="price-row"><span>Last activity</span><b>${ago(p.updatedAt)}</b></div></div>
     </div>
   </div>`;
@@ -819,15 +819,15 @@ function bindProject(){
   app.onclick = async e => {
     const cur = p(); if(!cur) return;
     const j = e.target.closest('[data-join]');
-    if(j){ const open = openRoles(cur); const role = open[0] || 'Storyteller'; try{ await transactProject(cur.id, c => ({...c, members: [...(c.members||[]), {uid: ME.username, name: ME.name, role}], updatedAt: Date.now()})); await sysMsg(cur.id, ME.name + ' joined as ' + role + '.'); toast('You joined as ' + role); render(); }catch(_){ toast('Could not join. Try again.'); } return; }
+    if(j){ const open = openRoles(cur); const role = open[0] || 'Storyteller'; try{ await transactProject(cur.id, c => ({...c, members: crewAdd(c.members, ME.username, ME.name, role), updatedAt: Date.now()})); await sysMsg(cur.id, ME.name + ' joined as ' + role + '.'); toast('You joined as ' + role); render(); }catch(_){ toast('Could not join. Try again.'); } return; }
     const lv = e.target.closest('[data-leave]');
-    if(lv){ confirmBox('Leave this crew?', 'You will lose access to the team chat and milestones.', 'Leave crew', async () => { try{ await transactProject(cur.id, c => ({...c, members: (c.members||[]).filter(m => m.uid !== ME.username), updatedAt: Date.now()})); toast('You left the crew'); render(); }catch(_){ toast('Could not leave. Try again.'); } }); return; }
+    if(lv){ confirmBox('Leave this crew?', 'You will lose access to the team chat and milestones.', 'Leave crew', async () => { try{ await transactProject(cur.id, c => ({...c, members: crewDrop(c.members, ME.username), updatedAt: Date.now()})); toast('You left the crew'); render(); }catch(_){ toast('Could not leave. Try again.'); } }); return; }
     const ci = e.target.closest('[data-checkin]');
     if(ci){ try{ await transactProject(cur.id, c => ({...c, checkins: {...(c.checkins||{}), [ME.username]: Date.now()}, updatedAt: Date.now()})); toast('Checked in — keep forging'); render(); }catch(_){ toast('Could not check in. Try again.'); } return; }
     const oc = e.target.closest('[data-openchat]');
     if(oc){ openChat(cur.id); return; }
     const rm = e.target.closest('[data-remix]');
-    if(rm){ const title = window.prompt('Name your remix (e.g. ' + cur.title + ' — Campus version):', cur.title + ' (Remix)'); if(!title) return; try{ const np = {...cur, id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), title: title.slice(0,80), owner: ME.username, ownerName: ME.name, members: [{uid: ME.username, name: ME.name, role: 'Lead'}], tasks: (cur.tasks||[]).map(t => ({...t, done:false, by:'', at:0})), likes: [], checkins: {[ME.username]: Date.now()}, createdAt: Date.now(), updatedAt: Date.now(), remixedFrom: {id: cur.id, title: cur.title, by: cur.ownerName}}; await putProject(np); toast('Remix created — credit given to ' + cur.ownerName); location.hash = '#project/' + np.id; }catch(_){ toast('Could not remix. Try again.'); } return; }
+    if(rm){ const title = window.prompt('Name your remix (e.g. ' + cur.title + ' — Campus version):', cur.title + ' (Remix)'); if(!title) return; try{ const np = {...cur, id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), title: title.slice(0,80), owner: ME.username, ownerName: ME.name, members: {[ME.username]: {name: ME.name, role: 'Lead'}}, tasks: (cur.tasks||[]).map(t => ({...t, done:false, by:'', at:0})), likes: [], checkins: {[ME.username]: Date.now()}, createdAt: Date.now(), updatedAt: Date.now(), remixedFrom: {id: cur.id, title: cur.title, by: cur.ownerName}}; await putProject(np); toast('Remix created — credit given to ' + cur.ownerName); location.hash = '#project/' + np.id; }catch(_){ toast('Could not remix. Try again.'); } return; }
     const st = e.target.closest('[data-status]');
     if(st){ try{ await transactProject(cur.id, c => ({...c, status: c.status === 'showcase' ? 'building' : 'showcase', updatedAt: Date.now()})); toast('Status updated'); render(); }catch(_){ toast('Could not update. Try again.'); } return; }
     const dp = e.target.closest('[data-delproj]');
@@ -855,21 +855,21 @@ function viewCircle(){
   const c = S.circles.find(x => x.id === CIRCLE_ID);
   if(!c) return pageHead('Circle', 'Circle not found', '') + `<div class="panel"><p class="hint">This circle may have been deleted.</p><div class="cta-row"><a class="btn primary" href="#circles">Browse circles</a></div></div>`;
   const member = isMember(c, ME.username), owner = c.owner === ME.username;
-  const crew = (c.members || []).map(m => `<div class="f-row"><span class="chatav">${avHTML(m.name, '')}${isOnline(m.uid) ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><b>${esc(m.name)}</b> <small class="muted">@${esc(m.uid)}</small></span><span class="fr-acts">${m.uid === ME.username ? '<span class="hint">You</span>' : `<button class="btn sm" type="button" data-prof="${esc(m.uid)}">Profile</button>`}</span></div>`).join('');
+  const crew = crewList(c.members).map(m => `<div class="f-row"><span class="chatav">${avHTML(m.name, '')}${isOnline(m.uid) ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><b>${esc(m.name)}</b> <small class="muted">@${esc(m.uid)}</small></span><span class="fr-acts">${m.uid === ME.username ? '<span class="hint">You</span>' : `<button class="btn sm" type="button" data-prof="${esc(m.uid)}">Profile</button>`}</span></div>`).join('');
   return pageHead('Study circle', esc(c.name), '') + `
   <div class="two">
     <div class="panel">
       <div class="proj-top"><span class="tag">${ico('book-open')} Study circle</span></div>
       ${c.subject ? `<h3>${esc(c.subject)}</h3>` : ''}
       ${c.desc ? `<p>${esc(c.desc)}</p>` : ''}
-      <div class="meta"><span>${(c.members||[]).length} members</span><span>Created ${ago(c.createdAt)}</span></div>
+      <div class="meta"><span>${crewSize(c.members)} members</span><span>Created ${ago(c.createdAt)}</span></div>
       <div class="cta-row">
         ${member ? `<button class="btn primary" type="button" data-openchat="${esc(c.id)}">${ico('message-circle')}Circle chat</button>` : `<button class="btn primary" type="button" data-join-circle="${esc(c.id)}">${ico('user-plus')}Join circle</button>`}
         ${owner ? `<button class="btn danger" type="button" data-delcircle="${esc(c.id)}">Delete</button>` : ''}
         ${member && !owner ? `<button class="btn" type="button" data-leave-circle="${esc(c.id)}">Leave circle</button>` : ''}
       </div>
     </div>
-    <div class="panel"><div class="panel-h"><h3>Members (${(c.members||[]).length})</h3></div>${crew}</div>
+    <div class="panel"><div class="panel-h"><h3>Members (${crewSize(c.members)})</h3></div>${crew}</div>
   </div>`;
 }
 function bindCircle(){
@@ -878,9 +878,9 @@ function bindCircle(){
   app.onclick = async e => {
     const cur = c(); if(!cur) return;
     const j = e.target.closest('[data-join-circle]');
-    if(j){ try{ await transactCircle(cur.id, x => ({...x, members: [...(x.members||[]), {uid: ME.username, name: ME.name}], updatedAt: Date.now()})); await sysMsg(cur.id, ME.name + ' joined the circle.'); toast('You joined the circle'); render(); }catch(_){ toast('Could not join. Try again.'); } return; }
+    if(j){ try{ await transactCircle(cur.id, x => ({...x, members: crewAdd(x.members, ME.username, ME.name, 'Member'), updatedAt: Date.now()})); await sysMsg(cur.id, ME.name + ' joined the circle.'); toast('You joined the circle'); render(); }catch(_){ toast('Could not join. Try again.'); } return; }
     const lv = e.target.closest('[data-leave-circle]');
-    if(lv){ confirmBox('Leave this circle?', 'You will lose access to the circle chat.', 'Leave circle', async () => { try{ await transactCircle(cur.id, x => ({...x, members: (x.members||[]).filter(m => m.uid !== ME.username), updatedAt: Date.now()})); toast('You left the circle'); render(); }catch(_){ toast('Could not leave. Try again.'); } }); return; }
+    if(lv){ confirmBox('Leave this circle?', 'You will lose access to the circle chat.', 'Leave circle', async () => { try{ await transactCircle(cur.id, x => ({...x, members: crewDrop(x.members, ME.username), updatedAt: Date.now()})); toast('You left the circle'); render(); }catch(_){ toast('Could not leave. Try again.'); } }); return; }
     const oc = e.target.closest('[data-openchat]');
     if(oc){ openChat(cur.id); return; }
     const dp = e.target.closest('[data-delcircle]');
