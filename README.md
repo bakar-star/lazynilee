@@ -41,6 +41,8 @@ public/                everything the browser loads (hosting root)
   js/firebase-config.js  Firebase project config
   css/styles.css         all styles (teal/amber theme, light + dark)
   icons/                 app icons + favicon
+rules-lint.js          offline rules syntax/API checker (no Java needed)
+rules.test.js          rules tests against the Firestore emulator
 smoke.js               headless smoke test (jsdom, localStorage mode)
 ```
 
@@ -63,6 +65,24 @@ In the Firebase Console for project `lazy-nile`:
 ## Firestore rules
 
 `rules/firestore.rules` is written from the app's actual queries and writes.
+
+**Check them before deploying.** The CLI only compiles rules when you deploy,
+and a compile failure blocks the whole deploy, so both checks below are worth
+running first:
+
+```sh
+node rules-lint.js          # offline syntax/API check, no Java needed
+npm i -D @firebase/rules-unit-testing
+firebase emulators:exec --only firestore --project demo-nileforge "node rules.test.js"
+```
+
+`rules-lint.js` catches the class of bug that once broke a deploy — JS habits
+that rules do not have, such as an anonymous `function (m) { … }` callback,
+loops, `%`, `++`, arrow functions or `?.` — and it flags methods outside the
+rules API (`.map()` does not exist on a rules list or map). `rules.test.js`
+runs the real rules in the emulator and asserts the join/leave/milestone/chat
+contract described below.
+
 Deploy either way:
 
 ```sh
@@ -81,12 +101,27 @@ What the rules enforce:
 - own-profile writes only (no self-promotion to `admin`), phone numbers stay in
   `users/` and are never listed;
 - `projects`: the owner edits the space; crew members may only tick milestones
-  and check in; any signed-in user may like, join or leave a crew (only ever
-  themselves, one seat at a time, with a valid crew role);
+  and check in; any signed-in user may like, join or leave a crew — joining
+  writes only your own key, leaving deletes only your own key, and the owner
+  can never leave their own space;
 - `circles`: the owner edits, anyone may join or leave;
 - `messages` (project/circle chat): member-only read and write, text ≤ 2000;
 - `friendships` / `dms`: accepted-friendship gate, receipt-only updates;
 - support and audit: admin-only, except your own support messages.
+
+### Why crew members are a map, not a list
+
+`members` is an object keyed by username:
+
+```js
+members: { amina: { name: 'Amina Yusuf', role: 'Lead' }, bisi: { name: 'Bisi', role: 'Designer' } }
+```
+
+Rules cannot loop over a list, so a list of `{uid, …}` objects cannot express
+"you may only remove yourself". With a map the check is exact and cheap:
+`request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uname()])`.
+The app normalises old list-shaped data at render time (`crewList` in
+`js/core.js`), so an existing project still opens fine.
 
 ## Collections
 
