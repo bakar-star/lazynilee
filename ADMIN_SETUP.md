@@ -27,9 +27,10 @@ Firebase console, once.
    - `at` = a number (timestamp)
 
    This document is what the security rules check (`isAdmin()`), so
-   don't skip it. Optionally also create an `admins/_first` document
-   with `{username: "<username>", at: <number>}` — not required for
-   login, but harmless.
+   don't skip it. Do **not** create an `admins/_first` document: it is
+   no longer used, and the rules no longer let any signed-in user create
+   an `admins/` document themselves. Only the Firebase console or an
+   existing admin can add one.
 
 5. **Open `admin.html`** and log in with that username/password.
    The dashboard loads.

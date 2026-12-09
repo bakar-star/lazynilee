@@ -1,4 +1,6 @@
 const BASE_FEE = 1000, CUT = 0.4;
+const COMPLETE_FALLBACK_MS = 12 * 3600e3;   // courier may close a bought order this long after buying if the customer never confirms
+const STAT_EPOCH = 1796774400000;            // 2026-12-09 00:00 UTC: only deliveries finished after this are counted by the per-order stats flow (older ones were counted by the old flow); keep this at or before your deploy time
 const EXPIRE_MS = 30*60000;
 const ONLINE_STALE_MS = 15*60000;        
 const BUMP_FEE = 300;              
@@ -6,13 +8,16 @@ const BUMP_AFTER_MS = 10*60000;
 const URGENT_NUDGE_MS = 8*60000;   
 const SETTLE_DAYS = 2;             
 const STRIKE_WARN = 3;             
-const ORDER_WINDOW_DAYS = 90;      
+const ORDER_WINDOW_DAYS = 90;
+const OPEN_WINDOW_MS = 3 * 864e5;      // the board only reads open orders posted in the last 3 days
+const ABANDON_MS = 24 * 3600e3;        // an open order nobody took for this long is cancelled by its owner's app
+let MY_ORDER_LIMIT = 60;               // how many of my own orders / jobs to load (raised by 'Show older')      
 const REQUIRE_PRICE_CONFIRM = true;  
 const REQUIRE_VERIFIED = true;     
 const HOSTELS = ['Lake Victoria','Lake Tana','White Nile','Nile Delta','Shebelle','Mississippi','Black Volta','Limpopo','Congo','Niger','Zambezi','Ubangi','Lake Chad','Boys hostel'];
 const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],
-  'Around campus':['Niger','Congo','Ubangi','Limpopo','Car park','Mini mart','Other']
+  'Around campus':[...HOSTELS.filter(h => ['Niger','Congo','Ubangi','Limpopo'].includes(h)), 'Car park', 'Mini mart', 'Other']
 };
 const STATUS = {open:'Waiting for a courier',expired:'Expired, no courier',taken:'Courier accepted',bought:'Item bought, on the way',done:'Delivered',cancelled:'Cancelled'};
 const BI = {open:'clock',expired:'timer',taken:'user-check',bought:'shopping-bag',done:'circle-check',cancelled:'circle-x'};
@@ -28,7 +33,7 @@ const canTake = (o, u) => !o.want || !u || o.want === u.username;
 const openForRunners = () => S.orders.filter(o => o.status === 'open' && isDue(o) && !isExpired(o) && !(ME && (ME.blocks || []).includes(o.uid)) && (!ME || o.uid !== ME.username) && (!ME || canTake(o, ME)));
 function strikesOf(uid){
   let cancels = 0, noshows = 0;
-  S.orders.forEach(o => (o.dropLog || []).forEach(d => { if(d.uid === uid){ d.type === 'noshow' ? noshows++ : cancels++; } }));
+  S.orders.forEach(o => (o.dropLog || []).forEach(d => { if(d.uid === uid){ if(d.type === 'noshow') noshows++; else if(d.type !== 'reassign') cancels++; } }));
   const done = S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === uid).length;
   return {cancels, noshows, strikes: cancels + noshows, done};
 }
@@ -54,7 +59,7 @@ const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
-const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, private: {}, presence: {}, friendships: [], dms: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { contacts: {}, orders: [], posts: [], users: [], settled: {}, support: [], stats: {}, profiles: {}, private: {}, presence: {}, friendships: [], dms: {}, promo: false, promoCodes: {}, announce: '', lastMsg: {}, audit: [], mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let _renderSig = '';
@@ -252,16 +257,27 @@ function mergeOrders(){
   if(S.timeout) S.timeout = false;
   cacheOrders();
   notify();
+  reconcileDoneStats();
+  sweepAbandoned();
 }
-function listenOrders(key, q){ unsubs.push(q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); srcReady.add(key); mergeOrders(); }, dataErr)); }
+const ordUnsubs = {};
+function listenOrders(key, q){ if(ordUnsubs[key]) try{ ordUnsubs[key](); }catch(_){} const u = q.onSnapshot(s => { ordSrc[key] = s.docs.map(d => ({...d.data(), id:d.id})); srcReady.add(key); mergeOrders(); }, dataErr); ordUnsubs[key] = u; unsubs.push(u); }
+function listenMine(){
+  const oc = db.collection('orders');
+  listenOrders('mine', oc.where('uid', '==', ME.username).orderBy('createdAt', 'desc').limit(MY_ORDER_LIMIT));
+  listenOrders('jobs', oc.where('runner.uid', '==', ME.username).orderBy('createdAt', 'desc').limit(MY_ORDER_LIMIT));
+}
+function loadMoreOrders(){ MY_ORDER_LIMIT += 60; if(db && ME && ME.role !== 'admin') listenMine(); }
+const hasMoreOrders = kind => !!db && ME && ME.role !== 'admin' && S.orders.filter(o => kind === 'jobs' ? (o.runner && o.runner.uid === ME.username) : o.uid === ME.username).length >= MY_ORDER_LIMIT;
 function startShared(){
   stopShared();
   if(!db || !ME) return;
+  syncProfile();
   const cached = lsGet('lazynile_orders_cache_' + ME.username, []).filter(o => Date.now() - (o.createdAt || 0) < ORDER_WINDOW_DAYS * 864e5);
   if(cached.length){ ordSrc.cache = cached; S.orders = cached; }
   const oc = db.collection('orders'), win = Date.now() - ORDER_WINDOW_DAYS * 864e5, add = u => unsubs.push(u);
   if(ME.role === 'admin') listenOrders('all', oc);
-  else { listenOrders('recent', oc.where('status', '==', 'open')); listenOrders('mine', oc.where('uid', '==', ME.username)); listenOrders('jobs', oc.where('runner.uid', '==', ME.username)); }
+  else { listenOrders('recent', oc.where('status', '==', 'open').where('createdAt', '>', Date.now() - OPEN_WINDOW_MS).orderBy('createdAt', 'desc').limit(100)); listenMine(); }
   add(db.collection('posts').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { S.posts = s.docs.map(d => ({...d.data(), id:d.id})); notify(); }, dataErr));
   add(db.collection('settled').where('at', '>', win).onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, dataErr));
   add(db.collection('lastmsg').where('members', 'array-contains', ME.username).onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); l[m.oid] = {at:m.at, uid:m.uid, mid:m.mid || ''}; }); S.lastMsg = l; Object.entries(l).forEach(([oid, v]) => { if(v.uid !== ME.username) patchDelivered(oid); }); notify(); }, dataErr));
@@ -286,7 +302,7 @@ function startShared(){
     add(db.doc('private/' + ME.username).onSnapshot(s => { S.private = {[ME.username]: s.exists ? s.data() : {}}; if(ME && s.exists && s.data().matric) ME.matric = s.data().matric; notify(); }, dataErr));
   }
 }
-function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.private = {}; S.presence = {}; S.friendships = []; S.dms = {}; } }
+function stopShared(){ unsubs.forEach(u => { try{ u(); }catch(_){} }); unsubs = []; Object.keys(ordUnsubs).forEach(k => delete ordUnsubs[k]); Object.keys(ordSrc).forEach(k => delete ordSrc[k]); srcReady.clear(); S.timeout = false; if(db){ S.orders = []; S.posts = []; S.settled = {}; S.lastMsg = {}; S.users = []; S.contacts = {}; S.support = []; S.stats = {}; S.profiles = {}; S.private = {}; S.presence = {}; S.friendships = []; S.dms = {}; } }
 if(typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if(!document.hidden && ME){ refreshMe(); notify(); } });
 if(typeof setInterval !== 'undefined') setInterval(() => { if(ME && isOnline(ME.username) && (typeof document === 'undefined' || !document.hidden)) setOnline(true); }, 5 * 60000);
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in','out'); void t.offsetWidth; t.classList.add('in'); clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.replace('in','out'); setTimeout(() => { if(t.classList.contains('out')) t.hidden = true; }, 220); }, 2800); }
@@ -338,7 +354,8 @@ async function refreshMe(){
   try{
     const u = await getUser(ME.username); if(!u) return;
     if(u.suspended){ signOut(); return; }
-    const n = meFrom(u); if(JSON.stringify(n) !== JSON.stringify(ME)){ const rc = n.role !== ME.role; ME = n; lsSet('lazynile_me_cache', n); if(rc) startShared(); notify(); }
+    const n = meFrom(u); if(!n.matric) n.matric = ME.matric || ((S.private || {})[ME.username] || {}).matric || ''; if(JSON.stringify(n) !== JSON.stringify(ME)){ const rc = n.role !== ME.role; ME = n; lsSet('lazynile_me_cache', n); if(rc) startShared(); notify(); }
+    syncProfile();
   }catch(e){}
 }
 async function googleAuth(){
@@ -466,7 +483,7 @@ function dmThreads(){ return db ? (S.dms || {}) : lsGet('lazynile_dms', {}); }
 function dmUnread(th){ if(!ME || !th || !th.lastBy || th.lastBy === ME.username) return false; return (th.lastAt || 0) > (((th.read || {})[ME.username]) || 0); }
 function dmWatch(pairId, cb){
   if(!db){ const f = () => cb(lsGet('lazynile_dm_' + pairId, [])); chatSubs.add(f); f(); return () => chatSubs.delete(f); }
-  const unsub = db.doc('dms/' + pairId).collection('messages').orderBy('at').onSnapshot(s => cb(s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => a.at - b.at)), () => toast('Could not load the chat. Check your connection.'));
+  const unsub = db.doc('dms/' + pairId).collection('messages').orderBy('at', 'desc').limit(CHAT_LIMIT).onSnapshot(s => cb(s.docs.map(d => ({...d.data(), id:d.id})).sort((a, b) => a.at - b.at)), () => toast('Could not load the chat. Check your connection.'));
   return typeof unsub === 'function' ? unsub : () => {};
 }
 async function dmSend(other, otherName, text){
@@ -476,7 +493,7 @@ async function dmSend(other, otherName, text){
   names[members[0]] = members[0] === ME.username ? ME.name : otherName;
   names[members[1]] = members[1] === ME.username ? ME.name : otherName;
   if(db){
-    await db.doc('dms/' + pairId).set({members, names, lastText:m.text.slice(0, 120), lastAt:now, lastBy:ME.username}, {merge:true});
+    await db.doc('dms/' + pairId).set({members, names, lastText:m.text.slice(0, 120), lastAt:now, lastBy:ME.username, lastId:m.id}, {merge:true});
     await db.doc('dms/' + pairId).collection('messages').doc(m.id).set(m);
     return;
   }
@@ -540,6 +557,7 @@ async function patchDeliveredDM(pairId){
   if(!th.lastBy || th.lastBy === ME.username) return;
   const key = pairId + ':' + (th.lastAt || 0);
   if(_dmDelivTried[key]) return; _dmDelivTried[key] = 1;
+  if(db && th.lastId){ setTimeout(() => dmReceipts(pairId, [{id:th.lastId, uid:th.lastBy}], false), 1200); return; }
   if(db){
     try{ const s = await db.doc('dms/' + pairId).collection('messages').orderBy('at', 'desc').limit(1).get();
       const d = s.docs[0]; if(d){ const m = d.data(); if(m.uid !== ME.username && !m.deliveredAt) return dmReceipts(pairId, [{...m, id: d.id}], false); } }catch(_){}
@@ -548,6 +566,7 @@ async function patchDeliveredDM(pairId){
   const list = lsGet('lazynile_dm_' + pairId, []); const m = [...list].reverse().find(x => x.uid !== ME.username);
   if(m) return dmReceipts(pairId, [m], false);
 }
+const CHAT_LIMIT = 100;
 const chatSubs = new Set();
 const chatKey = oid => 'lazynile_chat_' + oid;
 function chatWatch(oid, cb){
@@ -558,7 +577,7 @@ function chatWatch(oid, cb){
   }
   const col = db.collection('messages');
   let src = col;
-  try{ if(typeof col.where === 'function') src = col.where('oid', '==', oid); }catch(e){ src = col; }
+  try{ if(typeof col.where === 'function') src = col.where('oid', '==', oid).orderBy('at', 'desc').limit(CHAT_LIMIT); }catch(e){ src = col; }
   const unsub = src.onSnapshot(
     s => cb(s.docs.map(d => ({...d.data(), id: d.id})).filter(m => m.oid === oid).sort((a,b) => a.at - b.at)),
     () => toast('Could not load the chat. Check your connection.')
@@ -686,15 +705,65 @@ async function setSupportStatus(id, status, reply){
   if(db){ await db.doc('support/' + id).set(patch, {merge:true}); }
   else { const a = lsGet('lazynile_support', []); const t = a.find(x => x.id === id); if(t){ Object.assign(t, patch); lsSet('lazynile_support', a); S.support = a; notify(); } }
 }
+let profSig = '';
+async function syncProfile(){
+  if(!db || !ME) return;
+  const d = {name:ME.name || ME.username, nameLower:String(ME.name || ME.username).toLowerCase().slice(0, 80), bio:ME.bio || '', avatar:ME.avatar || '', updatedAt:Date.now()};
+  const sig = ME.username + '|' + d.name + '|' + d.bio + '|' + d.avatar.length + '|' + d.avatar.slice(-24);
+  if(sig === profSig) return; profSig = sig;
+  try{ await db.doc('profiles/' + ME.username).set(d); S.profiles[ME.username] = d; }catch(_){ profSig = ''; }
+}
+function ensureProfile(uid){
+  if(!db || !uid || !ME || S.profiles[uid] !== undefined) return;
+  S.profiles[uid] = null;
+  db.doc('profiles/' + uid).get().then(s => { S.profiles[uid] = s.exists ? s.data() : null; if(s.exists) notify(); }).catch(() => {});
+}
+async function searchProfiles(q){
+  q = String(q || '').trim().toLowerCase(); if(!db || q.length < 2) return [];
+  const end = q + '\uf8ff', pc = db.collection('profiles');
+  const [a, b] = await Promise.all([
+    pc.orderBy(firebase.firestore.FieldPath.documentId()).startAt(q).endAt(end).limit(10).get(),
+    pc.orderBy('nameLower').startAt(q).endAt(end).limit(10).get()
+  ]);
+  const out = new Map();
+  [...a.docs, ...b.docs].forEach(d => { if(!out.has(d.id)) out.set(d.id, {u:d.id, nm:d.data().name || d.id}); });
+  return [...out.values()];
+}
 function statsOf(uid){ return (db ? S.stats : lsGet('lazynile_stats', {}))[uid] || null; }
 function doneCountOf(uid){ const st = statsOf(uid); if(st) return st.done || 0; return S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === uid).length; }
-async function bumpDoneStat(){
+async function bumpDoneStat(oid){
   const wk = weekKey(Date.now());
-  if(db){ const st = statsOf(ME.username), same = st && st.weekKey === wk; await db.doc('stats/' + ME.username).set({name:ME.name, done: firebase.firestore.FieldValue.increment(1), weekKey:wk, weekDone: same ? firebase.firestore.FieldValue.increment(1) : 1}, {merge:true}); return; }
+  if(db){
+    if(!oid) throw new Error('order id needed');
+    const sref = db.doc('stats/' + ME.username), oref = db.doc('orders/' + oid);
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(sref), d = snap.exists ? snap.data() : {}, same = d.weekKey === wk;
+      tx.update(oref, {statCounted:true});
+      tx.set(sref, {name:ME.name, done:(d.done || 0) + 1, weekKey:wk, weekDone: same ? (d.weekDone || 0) + 1 : 1, lastDoneOrder:oid}, {merge:true});
+    });
+    return;
+  }
   const m = lsGet('lazynile_stats', {}), c = m[ME.username] || {name:ME.name, done:0, ratingSum:0, ratingCount:0};
   c.done++; c.name = ME.name;
   if(c.weekKey === wk) c.weekDone = (c.weekDone || 0) + 1; else { c.weekKey = wk; c.weekDone = 1; }
   m[ME.username] = c; lsSet('lazynile_stats', m); S.stats = m; notify();
+}
+// When the customer completes an order, the courier counts it once in their own stats.
+const sweepTried = new Set();
+function sweepAbandoned(){
+  if(!db || !ME) return;
+  S.orders.filter(o => o.uid === ME.username && o.status === 'open' && Date.now() - waitStart(o) > ABANDON_MS && !sweepTried.has(o.id)).forEach(o => {
+    sweepTried.add(o.id);
+    db.doc('orders/' + o.id).update({status:'cancelled', cancelledAt:Date.now(), cancelReason:'Expired: no courier took it'}).catch(() => {});
+  });
+}
+let reconciling = false; const countTried = new Set();
+async function reconcileDoneStats(){
+  if(!db || !ME || reconciling) return;
+  const todo = S.orders.filter(o => o.status === 'done' && o.runner && o.runner.uid === ME.username && !o.statCounted && (o.doneAt || 0) >= STAT_EPOCH && !countTried.has(o.id));
+  if(!todo.length) return;
+  reconciling = true;
+  try{ for(const o of todo){ countTried.add(o.id); try{ await bumpDoneStat(o.id); }catch(_){} } } finally { reconciling = false; }
 }
 async function bumpRatingStat(uid, name, stars, oid){
   if(!uid) return;

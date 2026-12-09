@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lazynilee-v7';
+const CACHE_VERSION = 'lazynilee-v16';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const FONT_CACHE = CACHE_VERSION + '-fonts';
@@ -8,6 +8,7 @@ const PRECACHE = [
   './admin.html',
   './js/core.js',
   './js/icons.js',
+  './js/motion.js',
   './css/styles.css',
   './js/firebase-config.js',
   './manifest.webmanifest',
@@ -41,6 +42,23 @@ function staleWhileRevalidate(request, cacheName) {
       return cached || network;
     })
   );
+}
+// App code (scripts, styles, pages) is fetched from the network first so a deploy is live on the next
+// load, not the one after. If the network is slow (campus data) or down, the cached copy is used.
+function networkFirst(request, cacheName, timeoutMs) {
+  return caches.open(cacheName).then(cache => {
+    const fromCache = () => cache.match(request, { ignoreSearch: true });
+    return new Promise(resolve => {
+      let settled = false;
+      const timer = setTimeout(() => fromCache().then(c => { if (c && !settled) { settled = true; resolve(c); } }), timeoutMs);
+      fetch(request).then(response => {
+        if (response && response.ok) cache.put(request, response.clone());
+        if (!settled) { settled = true; clearTimeout(timer); resolve(response); }
+      }).catch(() => fromCache().then(c => {
+        if (!settled) { settled = true; clearTimeout(timer); resolve(c || Response.error()); }
+      }));
+    });
+  });
 }
 function cacheFirst(request, cacheName) {
   return caches.open(cacheName).then(cache =>
@@ -77,6 +95,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.origin === self.location.origin) {
-    event.respondWith(staleWhileRevalidate(request, CORE_CACHE));
+    const code = /\.(js|css|html|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
+    event.respondWith(code ? networkFirst(request, CORE_CACHE, 4000) : staleWhileRevalidate(request, CORE_CACHE));
   }
 });

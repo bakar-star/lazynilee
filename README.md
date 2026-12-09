@@ -60,8 +60,11 @@ participant-only chat + contacts, and order updates limited to operational field
 with the 40% cut immutable after delivery.
 
 **Privacy:** order documents are readable by every signed-in user (the board),
-so they never contain secrets — courier phone/bank details and the handover PIN
-live in the participants-only `contacts/{orderId}` record. Order writes follow a
+so they never contain secrets — courier phone/bank details
+live in the participants-only `contacts/{orderId}` record. The customer's "I received it" tap completes an order (the courier can close it
+only 12 hours after buying). Deliveries are counted in `stats/` only against a real,
+finished, not-yet-counted order. Public profile fields (name, bio, avatar) live in
+`profiles/`; phone, matric and ID photo never do. Order writes follow a
 status machine (actor + from→to status + allowed fields per transition), promo
 codes are validated against `settings/main` at creation, and text/photo inputs
 are size-bounded. Deploy rules and hosting together (`firebase deploy`) so the

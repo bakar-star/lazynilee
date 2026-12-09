@@ -1,3 +1,15 @@
+/* =====================================================================
+   NileDash stylesheet — how it is organised
+   The file is layered: later blocks intentionally refine earlier ones.
+   When changing something, edit the LAST block that styles it.
+     1. Base + components ........ top of file (tokens, header, buttons, cards)
+     2. "Layout polish" .......... header/nav fit at every width
+     3. "Round 2" ................ profile button + account menu
+     4. "Round 3" ................ aligned mobile header, profile hero
+     5. "Motion layer" ........... all animations (disabled by reduced-motion)
+     6. Chat tabs / Account tabs . segmented tab controls
+     7. Skeletons + chat helpers . loading placeholders, jump-to-latest
+   ===================================================================== */
 :root{
   color-scheme:light;
   --bg:#F5F7F9; --surface:#FFFFFF; --ink:#0F1F2E; --muted:#58697A; --line:#E0E6EC; --line-strong:#C9D3DC;
@@ -698,3 +710,376 @@ footer{grid-template-columns:minmax(220px,1.5fr) minmax(150px,1fr) minmax(150px,
 .hero>*,.layout>*,.dash>*,.two>*{min-width:0}
 @media(max-width:400px){.auth #installBtn{display:none!important}}
 @media(min-width:761px){.toast{bottom:24px}}
+
+/* =====================================================================
+   Layout polish — everything below only repositions / re-spaces things
+   so they sit where they were meant to. No markup or logic changes.
+   ===================================================================== */
+
+/* ---- Header: logo | nav | actions, never clipping nav links ---- */
+.bar{gap:16px}
+.logo{flex:none}
+.topnav{flex:1 1 0;min-width:0;gap:0;margin-left:4px}
+.topnav a{padding:10px 11px;font-size:.92rem}
+.auth{flex:none;gap:8px}
+/* the header "Request a task" button repeats the Request tab + the mode switch,
+   and there is no room for it beside a full nav, so the tab/switch carry it */
+.auth .btn.primary.desk{display:none}
+/* logged-in desktop nav has 6-7 links: text only so all of them fit on one row */
+.topnav:has(a:nth-child(5)) a .ic{display:none}
+/* tablet: logged-in header becomes two tidy rows (logo + actions, then the full nav) */
+@media (min-width:761px) and (max-width:1239px){
+  .bar:has(.menu){flex-wrap:wrap;row-gap:0}
+  .bar:has(.menu) .topnav{order:3;flex:1 1 100%;margin:0 -6px;padding-bottom:6px}
+  .bar:has(.menu) .auth{margin-left:auto}
+  .bar:has(.menu) .topnav a{padding:9px 12px}
+  .bar:has(.menu) .topnav:has(a:nth-child(5)) a .ic{display:inline-block;width:17px;height:17px}
+  .logo small{display:none}
+}
+
+/* mobile: keep logo + actions on ONE row, actions pushed to the right */
+@media (max-width:760px){
+  .bar,.bar:has(.menu){flex-wrap:nowrap;gap:8px}
+  .auth{margin-left:auto;flex-wrap:nowrap;gap:6px}
+  .auth .icon-btn{width:40px;height:40px}
+  .seg button{padding:10px 12px}
+  .who{padding:4px 2px 4px 4px}
+}
+@media (max-width:480px){
+  /* logged-in: the mark alone is enough, the wordmark would push controls onto a 2nd row */
+  .bar:has(.menu) .logo>span:last-child{display:none}
+}
+@media (max-width:360px){
+  .auth{gap:4px}
+  .auth .icon-btn{width:36px;height:36px}
+  .seg button{padding:10px 9px}
+}
+
+/* ---- Card grids: no orphan row (6 cards → 3 × 2) ---- */
+.cards:has(>:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:900px){.cards:has(>:nth-child(6):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.cards:has(>:nth-child(6):last-child){grid-template-columns:1fr}}
+
+/* ---- Dashboard quick actions: an odd last card spans the row ---- */
+.qa>.qa-c:last-child:nth-child(odd){grid-column:1/-1}
+.qa>.qa-c{min-width:0}
+
+/* ---- Feed: heading sits in the same column as the feed ---- */
+.pagehead:has(+ .feed){max-width:720px;margin-inline:auto;width:100%}
+
+/* ---- Account: panels line up under the heading in a clean 2-column grid ---- */
+.two.acct{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));justify-content:stretch;align-items:start}
+.acct .panel>form{padding-top:16px;border-top:1px solid var(--line)}
+.acct .panel>hr,.panel hr{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
+.acct .panel>.price-row{padding:10px 0}
+input[type=file]{padding:8px;font-size:.9rem;cursor:pointer}
+input[type=file]::file-selector-button{font:600 .85rem var(--f-body);border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;margin-right:12px;cursor:pointer}
+
+/* ---- Task board: filter bar as a real grid, online strip tidy ---- */
+.bq{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(110px,.8fr) minmax(150px,1fr) auto;gap:10px 12px;align-items:end}
+.bq label,.bq .bq-q{flex:none;min-width:0}
+.bq .bq-q{grid-column:auto}
+.bq .btn{align-self:end}
+@media (max-width:700px){
+  .bq{grid-template-columns:1fr 1fr}
+  .bq .bq-q{grid-column:1/-1}
+  .bq .btn{grid-column:1/-1;width:100%}
+}
+.rstrip{gap:10px 16px;padding:12px 16px}
+.rstrip .hint{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.rstrip .hint .ic{width:16px;height:16px;color:var(--muted)}
+@media (max-width:600px){.rstrip .hint{margin-left:0;flex-basis:100%}}
+
+/* ---- Order form: summary stays in view while filling the long form ---- */
+@media (min-width:861px){.layout>:last-child{position:sticky;top:88px}}
+
+/* ---- Tables / stats that stack: breathing room between them ---- */
+.tbl{margin-bottom:16px}
+.tbl+.stats,.tbl+.band{margin-top:16px}
+@media (min-width:761px) and (max-width:1239px){.bar:has(.menu){min-height:0;padding-block:8px 2px}}
+/* #app is a flex column, so auto side-margins shrink-wrap the feed: give it its full width */
+.feed{width:100%}
+/* panels are grids: let their single column shrink so long text/inputs never spill past the card */
+.panel{grid-template-columns:minmax(0,1fr)}
+.two.acct{grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),1fr))}
+
+/* ===== Round 2: desktop nav icons back + professional profile menu ===== */
+/* header gets a little more room than the page column so icon + label nav fits on one row */
+@media (min-width:1240px){
+  .bar{max-width:1280px}
+  .topnav:has(a:nth-child(5)) a .ic{display:inline-block;width:17px;height:17px}
+  .topnav a{padding:10px 10px;gap:7px;font-size:.9rem}
+}
+@media (min-width:1240px) and (max-width:1359px){.who-n{display:none}}
+
+/* profile button: avatar + name + chevron in one tidy pill */
+.who{gap:10px;padding:4px 10px 4px 4px;border:1px solid var(--line);background:var(--surface);border-radius:99px;transition:border-color .15s,box-shadow .15s,background .15s}
+button.who{border:1px solid var(--line);background:var(--surface)}
+.who:hover,.who[aria-expanded=true]{background:var(--surface);border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.who .av{width:34px;height:34px;font-size:.8rem;background:var(--brand);color:var(--on-brand)}
+.who .who-n{font:700 .9rem var(--f-body);color:var(--ink);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who .chev{width:15px;height:15px}
+@media (max-width:760px){.who{padding:3px 6px 3px 3px;gap:4px}.who .av{width:32px;height:32px}}
+
+/* dropdown */
+.menu-pop{min-width:260px;padding:8px;border-radius:16px;box-shadow:0 20px 48px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.06)}
+.menu-head{padding:12px 12px 14px;margin:-8px -8px 8px;background:var(--brand-soft);border-radius:16px 16px 0 0;border-bottom:1px solid var(--line);gap:2px}
+.menu-head b{font:800 1rem var(--f-display);color:var(--ink)}
+.menu-head small{color:var(--brand);font-weight:600}
+.menu-pop a,.menu-pop button{gap:12px;padding:9px 10px;font-weight:600;border-radius:10px}
+.menu-pop .ic{box-sizing:content-box;width:16px;height:16px;padding:7px;border-radius:9px;background:var(--bg);color:var(--ink)}
+.menu-pop a:hover .ic,.menu-pop button:hover .ic{background:var(--brand-soft);color:var(--brand)}
+.menu-pop #logoutBtn{position:relative;margin-top:9px;color:var(--bad)}
+.menu-pop #logoutBtn::before{content:"";position:absolute;left:6px;right:6px;top:-5px;border-top:1px solid var(--line)}
+.menu-pop #logoutBtn .ic{background:var(--bad-soft);color:var(--bad)}
+.menu-pop #logoutBtn:hover{background:var(--bad-soft)}
+.menu-pop #logoutBtn:hover .ic{background:var(--surface);color:var(--bad)}
+
+/* ===== Round 3: aligned mobile header + tidy profile tab ===== */
+/* every header control shares one 40px height and one centre line */
+.bar{align-items:center}
+.logo{line-height:1}
+.logo>span:first-child{display:flex;align-items:center;flex:none}
+.logo svg{display:block}
+.auth{align-items:center}
+.auth>*{align-self:center}
+.auth .icon-btn,.auth .who{height:40px;box-sizing:border-box}
+.auth .icon-btn{width:40px}
+.auth .seg{height:40px;box-sizing:border-box;align-items:stretch}
+.auth .seg button{min-height:0;padding:0 14px;display:inline-flex;align-items:center}
+.auth .who{display:inline-flex;align-items:center;padding:0 8px 0 3px}
+.auth .who .av{width:32px;height:32px}
+.auth .btn.sm{min-height:40px;height:40px}
+.bell-btn{position:relative}
+@media (max-width:480px){.auth .seg button{padding:0 11px}}
+@media (max-width:360px){
+  .auth .icon-btn{width:36px;height:36px}
+  .auth .seg,.auth .who,.auth .btn.sm{height:36px;min-height:36px}
+  .auth .seg button{padding:0 8px;font-size:.76rem}
+  .auth .who .av{width:28px;height:28px}
+}
+
+/* profile tab */
+.panel-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.panel-h h3{margin:0}
+.prof-hero{display:flex;align-items:center;gap:18px;margin-bottom:16px}
+.prof-hero .av.lg{width:72px;height:72px;font-size:1.4rem;flex:none}
+.prof-info{min-width:0;flex:1;display:grid;gap:4px}
+.prof-info h2{margin:0;overflow-wrap:anywhere}
+.prof-info p{margin:0}
+.prof-bio{margin-top:2px;overflow-wrap:anywhere}
+.prof-info .meta{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.prof-hero+.panel,.panel+.panel{margin-top:0}
+#app>.panel{margin-bottom:16px}
+@media (max-width:600px){
+  .prof-hero{flex-direction:column;text-align:center;gap:12px}
+  .prof-info{justify-items:center;width:100%}
+  .prof-info .meta{justify-content:center}
+  .prof-edit{width:100%}
+  .prof-hero .cta-row{justify-content:center}
+}
+.stack-form{display:grid;gap:8px}
+.acct-hero{position:relative}
+.prof-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex:none}
+.acct .panel>form.stack-form{padding-top:0;border-top:0}
+@media (max-width:600px){.prof-actions{width:100%;justify-content:center}.prof-actions .btn{flex:1}}
+
+/* =====================================================================
+   Motion layer — entrance, hover, press, scroll-reveal and loading
+   animations. All of it is switched off by prefers-reduced-motion.
+   ===================================================================== */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1)}
+html{scroll-behavior:smooth}
+@keyframes rise-lg{from{opacity:0;transform:translateY(22px)}}
+@keyframes slide-l{from{opacity:0;transform:translateX(-18px)}}
+@keyframes zoom-in{from{opacity:0;transform:scale(.94)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes ring-out{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
+@keyframes wiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(14deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(8deg)}80%{transform:rotate(-5deg)}}
+@keyframes underline-in{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+/* page entrance: each top-level block rises in, one after the other */
+#app.enter>*{animation:rise .5s var(--ease-out) both}
+#app.enter>*:nth-child(2){animation-delay:.05s}
+#app.enter>*:nth-child(3){animation-delay:.1s}
+#app.enter>*:nth-child(4){animation-delay:.15s}
+#app.enter>*:nth-child(5){animation-delay:.2s}
+#app.enter>*:nth-child(n+6){animation-delay:.25s}
+/* grids stagger their children */
+#app.enter .cards>*,#app.enter .stats>*,#app.enter .dash>*,#app.enter .two>*,#app.enter .steps>*,#app.enter .band>*,#app.enter .qa>*{animation:rise .5s var(--ease-out) both}
+#app.enter :is(.cards,.stats,.dash,.two,.steps,.band,.qa)>:nth-child(1){animation-delay:.06s}
+#app.enter :is(.cards,.stats,.dash,.two,.steps,.band,.qa)>:nth-child(2){animation-delay:.12s}
+#app.enter :is(.cards,.stats,.dash,.two,.steps,.band,.qa)>:nth-child(3){animation-delay:.18s}
+#app.enter :is(.cards,.stats,.dash,.two,.steps,.band,.qa)>:nth-child(4){animation-delay:.24s}
+#app.enter :is(.cards,.stats,.dash,.two,.steps,.band,.qa)>:nth-child(n+5){animation-delay:.3s}
+#app.enter .f-row,#app.enter .chat-row,#app.enter .dm-row{animation:slide-l .4s var(--ease-out) both}
+#app.enter .f-row:nth-child(2),#app.enter .dm-row:nth-child(2){animation-delay:.05s}
+#app.enter .f-row:nth-child(3),#app.enter .dm-row:nth-child(3){animation-delay:.1s}
+#app.enter .f-row:nth-child(n+4),#app.enter .dm-row:nth-child(n+4){animation-delay:.15s}
+#app.enter .empty{animation:zoom-in .45s var(--ease-out) both}
+.empty-ic{animation:float 3.6s ease-in-out infinite}
+
+/* landing hero */
+.hero-copy>*{animation:rise-lg .7s var(--ease-out) both}
+.hero-copy>:nth-child(2){animation-delay:.08s}.hero-copy>:nth-child(3){animation-delay:.16s}.hero-copy>:nth-child(4){animation-delay:.24s}.hero-copy>:nth-child(5){animation-delay:.32s}
+.hero>:last-child{animation:zoom-in .8s var(--ease-out) .2s both}
+.hero-points li{animation:slide-l .5s var(--ease-out) both}
+.hero-points li:nth-child(1){animation-delay:.4s}.hero-points li:nth-child(2){animation-delay:.5s}.hero-points li:nth-child(3){animation-delay:.6s}.hero-points li:nth-child(n+4){animation-delay:.7s}
+.hero-points .ic{transition:transform .3s var(--ease-spring)}.hero-points li:hover .ic{transform:scale(1.25) rotate(-8deg)}
+
+/* scroll reveal (class added by js/motion.js) */
+.rv{opacity:0;transform:translateY(26px);transition:opacity .7s var(--ease-out),transform .7s var(--ease-out);transition-delay:var(--rd,0s)}
+.rv.in{opacity:1;transform:none}
+
+/* header */
+header{transition:box-shadow .3s ease,background-color .25s ease}
+header.scrolled{box-shadow:0 6px 24px rgba(15,31,46,.10)}
+.logo svg{transition:transform .4s var(--ease-spring)}.logo:hover svg{transform:rotate(-8deg) scale(1.08)}
+.topnav a{transition:color .2s,transform .2s var(--ease-out)}.topnav a:hover{transform:translateY(-1px)}
+.icon-btn{transition:background .2s,border-color .2s,transform .2s var(--ease-spring),box-shadow .2s}
+.icon-btn:hover{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+#themeBtn svg{transition:transform .5s var(--ease-spring)}#themeBtn:hover svg{transform:rotate(25deg) scale(1.1)}#themeBtn:active svg{transform:rotate(180deg)}
+.bell-btn:hover svg{animation:wiggle .6s ease}
+.bell-count:not([hidden]){animation:pop .5s var(--ease-spring),ring-out 1.8s ease-out 2}
+.who .chev{transition:transform .25s var(--ease-out)}
+.who .av{transition:transform .3s var(--ease-spring)}.who:hover .av{transform:scale(1.08)}
+.menu-pop a,.menu-pop button{transition:background .15s,transform .2s var(--ease-out)}.menu-pop a:hover,.menu-pop button:hover{transform:translateX(3px)}
+.menu-pop:not([hidden])>*{animation:rise .3s var(--ease-out) both}
+.menu-pop:not([hidden])>:nth-child(2){animation-delay:.03s}.menu-pop:not([hidden])>:nth-child(3){animation-delay:.06s}.menu-pop:not([hidden])>:nth-child(4){animation-delay:.09s}.menu-pop:not([hidden])>:nth-child(5){animation-delay:.12s}
+
+/* buttons */
+.btn{position:relative;transition:background .2s,border-color .2s,transform .2s var(--ease-spring),box-shadow .25s,color .2s}
+.btn:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 8px 20px rgba(15,31,46,.14)}
+.btn:active:not(:disabled){transform:translateY(0) scale(.97);box-shadow:none;transition-duration:.08s}
+.btn.primary:hover:not(:disabled){box-shadow:0 10px 24px color-mix(in srgb,var(--brand) 38%,transparent)}
+.btn .ic{transition:transform .25s var(--ease-spring)}.btn:hover .ic{transform:scale(1.15)}
+.btn.primary.lg{background-image:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%);background-size:250% 100%;background-position:150% 0;transition:background-position .7s var(--ease-out),background-color .2s,transform .2s var(--ease-spring),box-shadow .25s}
+.btn.primary.lg:hover{background-position:-50% 0}
+.btn.is-ripple::after{content:"";position:absolute;left:var(--rx);top:var(--rx2);width:10px;height:10px;margin:-5px;border-radius:50%;background:currentColor;opacity:.25;animation:ripple .6s ease-out forwards;pointer-events:none}
+@keyframes ripple{to{transform:scale(28);opacity:0}}
+.btn{overflow:hidden}
+
+/* cards, panels, rows */
+.card,.panel,.stats .stat,.steps li,.post{transition:transform .3s var(--ease-out),box-shadow .3s var(--ease-out),border-color .3s}
+@media(hover:hover){
+  .card:hover,.stats .stat:hover,.steps li:hover,.post:hover{transform:translateY(-4px);box-shadow:0 16px 34px rgba(15,31,46,.12);border-color:color-mix(in srgb,var(--brand) 35%,var(--line))}
+  .panel:hover{box-shadow:0 10px 26px rgba(15,31,46,.07)}
+}
+.card .ico{transition:transform .35s var(--ease-spring),background .2s,color .2s}.card:hover .ico{transform:scale(1.12) rotate(-6deg);background:var(--brand);color:var(--on-brand)}
+.f-row,.dm-row,.price-row{transition:background .2s,padding-left .25s var(--ease-out)}
+@media(hover:hover){.dm-row:hover,.f-row:hover{background:color-mix(in srgb,var(--brand-soft) 55%,transparent);padding-left:8px;border-radius:10px}}
+.band .stat b{transition:transform .3s var(--ease-spring)}.band .stat:hover b{transform:scale(1.07)}
+.chip{transition:background .2s,transform .2s var(--ease-spring),border-color .2s}.chip:hover{transform:translateY(-2px);border-color:var(--brand)}
+.badge{transition:transform .2s var(--ease-spring)}.badge:hover{transform:scale(1.06)}
+.av{transition:transform .3s var(--ease-spring),box-shadow .3s}.av.lg:hover{transform:scale(1.06);box-shadow:0 0 0 4px var(--brand-soft)}
+.prof-hero .av.lg{animation:zoom-in .6s var(--ease-spring) .1s both}
+.ondot,.on-dot{animation:ring-out 2s ease-out infinite}
+a{transition:color .2s}
+.linkbtn{transition:color .2s,transform .2s var(--ease-out)}.linkbtn:hover{transform:translateX(2px)}
+
+/* forms */
+input,textarea,select{transition:border-color .2s,box-shadow .25s var(--ease-out),background .2s}
+input:focus,textarea:focus,select:focus{box-shadow:0 0 0 4px var(--brand-soft)}
+label:focus-within{color:var(--brand)}
+label{transition:color .2s}
+.seg button{transition:background .25s var(--ease-out),color .2s,transform .15s}.seg button:active{transform:scale(.94)}
+.seg button[aria-pressed=true]{box-shadow:0 4px 12px color-mix(in srgb,var(--brand) 35%,transparent)}
+details>summary{transition:color .2s}details>summary .chev{transition:transform .3s var(--ease-out)}details[open]>summary .chev{transform:rotate(180deg)}
+details{transition:box-shadow .25s,border-color .25s}details:hover{border-color:var(--line-strong)}
+
+/* mobile tab bar */
+.tabbar a{transition:color .2s,transform .2s var(--ease-spring)}
+.tabbar a:active{transform:scale(.88)}
+.tabbar .ti{transition:transform .3s var(--ease-spring),background .25s}
+.tabbar a[aria-current="page"] .ti{transform:translateY(-2px)}
+.tabbar .fab{animation:zoom-in .5s var(--ease-spring) .2s both}
+.tabbar em{animation:pop .4s var(--ease-spring)}
+@media(max-width:760px){.tabbar{animation:rise .5s var(--ease-out) .15s both}}
+
+/* counts, toast, status */
+.count:not([hidden]){animation:pop .4s var(--ease-spring)}
+.toast.in{animation:toast-in .45s var(--ease-spring)}
+.badge.b-open{position:relative}
+.track li.done .nd{transition:background .4s,transform .4s var(--ease-spring)}
+
+/* loading shimmer for empty "Loading…" blocks */
+.skeleton,.empty:has(>.spin){background-image:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--brand-soft) 70%,transparent) 50%,transparent 70%);background-size:300% 100%;animation:shimmer 1.8s linear infinite}
+
+/* nicer scrollbar-free reveal of images */
+img{transition:opacity .4s}
+
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .rv{opacity:1;transform:none;transition:none}
+  .empty-ic,.ondot,.on-dot{animation:none!important}
+}
+
+/* chats tab: one list at a time, switched by Order chats / Friends */
+.chat-tabs{display:flex;gap:4px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:99px;width:fit-content;max-width:100%;margin-bottom:16px}
+.chat-tabs button{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:0 16px;min-height:42px;border-radius:99px;font:600 .92rem var(--f-body);color:var(--muted);cursor:pointer;transition:background .25s var(--ease-out),color .2s,box-shadow .25s}
+.chat-tabs button .ic{width:17px;height:17px}
+.chat-tabs button:hover{color:var(--ink)}
+.chat-tabs button[aria-selected=true]{background:var(--brand);color:var(--on-brand);box-shadow:0 4px 12px color-mix(in srgb,var(--brand) 32%,transparent)}
+.chat-tabs .count{margin:0;background:var(--accent);color:var(--on-accent)}
+.chat-explain{margin:0 0 10px}
+.chat-friendbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.chat-friendbar .hint{margin:0}
+.chatrole{display:inline-block;margin-left:8px;font-weight:600;font-size:.72rem;color:var(--brand);background:var(--brand-soft);padding:1px 8px;border-radius:99px;vertical-align:middle}
+.chatlive{font-size:.7rem;font-weight:700;color:var(--ok)}
+.chatname{display:flex;align-items:center}
+.chatlist{margin-bottom:16px}
+.chatrow{transition:background .2s,padding-left .25s var(--ease-out)}
+.chatrow .chatav .av{width:48px;height:48px}
+.unreaddot{animation:ring-out 1.8s ease-out infinite}
+@media (max-width:480px){.chat-tabs{width:100%}.chat-tabs button{flex:1;justify-content:center;padding:0 10px}.chatrole{display:none}}
+
+/* ===== Account tabs ===== */
+.contents{display:contents}
+.acct-tabs{display:flex;gap:4px;padding:4px;margin-bottom:18px;background:var(--surface);border:1px solid var(--line);border-radius:99px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;max-width:100%;width:fit-content}
+.acct-tabs::-webkit-scrollbar{display:none}
+.acct-tabs button{flex:none;display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:0 15px;min-height:42px;border-radius:99px;font:600 .9rem var(--f-body);color:var(--muted);cursor:pointer;white-space:nowrap;transition:background .25s var(--ease-out),color .2s,box-shadow .25s}
+.acct-tabs button .ic{width:16px;height:16px}
+.acct-tabs button:hover{color:var(--ink)}
+.acct-tabs button[aria-selected=true]{background:var(--brand);color:var(--on-brand);box-shadow:0 4px 12px color-mix(in srgb,var(--brand) 32%,transparent)}
+.acct-tabs button:focus-visible,.chat-tabs button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.acct[data-tab=profile]>:not([data-sec=profile]),.acct[data-tab=payouts]>:not([data-sec=payouts]),.acct[data-tab=security]>:not([data-sec=security]),.acct[data-tab=friends]>:not([data-sec=friends]),.acct[data-tab=privacy]>:not([data-sec=privacy]){display:none}
+.acct[data-tab]>[data-sec]{animation:rise .35s var(--ease-out) both}
+@media (max-width:760px){.acct-tabs{width:100%;border-radius:16px}}
+
+/* ===== Loading skeletons ===== */
+.skel-list{display:grid;gap:12px}
+.skel-card{display:flex;align-items:center;gap:14px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+.skel-card>span{flex:1;display:grid;gap:10px}
+.skel{display:block;border-radius:8px;background:linear-gradient(100deg,var(--line) 30%,color-mix(in srgb,var(--line) 40%,var(--surface)) 50%,var(--line) 70%);background-size:300% 100%;animation:shimmer 1.4s linear infinite}
+.sk-av{width:48px;height:48px;border-radius:50%;flex:none}
+.sk-l1{height:14px;width:60%}.sk-l2{height:12px;width:90%}
+.skel-card:nth-child(2) .sk-l1{width:45%}.skel-card:nth-child(3) .sk-l1{width:70%}
+/* ===== Chat: scroll-to-latest ===== */
+.dm-win,.chat{position:relative}
+.to-latest{position:absolute;right:16px;bottom:78px;z-index:5;width:42px;height:42px;border-radius:50%;border:1px solid var(--line-strong);background:var(--surface);color:var(--brand);display:grid;place-items:center;cursor:pointer;box-shadow:0 8px 20px rgba(15,31,46,.18);opacity:0;transform:translateY(8px) scale(.9);pointer-events:none;transition:opacity .2s,transform .25s var(--ease-spring)}
+.to-latest.show{opacity:1;transform:none;pointer-events:auto}
+.to-latest svg{width:20px;height:20px;transform:rotate(-90deg)}
+.cm.me{animation:msg-out .26s var(--ease-spring)}
+@keyframes msg-out{from{opacity:0;transform:translate(14px,8px) scale(.92)}}
+.chat-list{scroll-behavior:smooth}
+
+/* ===== Friend chat uses the same sheet as order chat; photo badge; in-place tab swap ===== */
+.av-wrap{position:relative;flex:none;display:grid;place-items:center}
+.av-edit{position:absolute;right:-8px;bottom:-6px;width:32px;height:32px;border-radius:50%;border:2px solid var(--surface);background:var(--brand);color:var(--on-brand);display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 4px 10px rgba(15,31,46,.22);transition:transform .2s var(--ease-spring)}
+.av-edit:hover{transform:scale(1.1)}.av-edit:active{transform:scale(.92)}
+.av-edit svg{width:16px;height:16px}
+.av-remove{justify-self:start;font:600 .84rem var(--f-body);color:var(--muted);background:none;border:0;padding:6px 0;min-height:32px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.av-remove:hover{color:var(--bad)}
+@media (max-width:600px){.av-remove{justify-self:center}}
+#chat-body.swap{animation:rise .3s var(--ease-out)}
+.dm-chat .chat-h{display:flex;align-items:center;gap:12px}
+.dm-chat .chat-h>div{flex:1;min-width:0}
+.dm-chat .chat-h small{display:block;color:var(--muted)}
+.chat-tabs button,.acct-tabs button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* ===== Mobile: solid header + tab bar (no content bleeding through) ===== */
+@media (max-width:760px){
+  header{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+  .tabbar{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
