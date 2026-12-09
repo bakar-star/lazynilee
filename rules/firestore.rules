@@ -95,6 +95,20 @@ service cloud.firestore {
       allow delete: if isAdmin() || isSelf(userId);
     }
 
+    // Public part of a profile: what other signed-in users may see.
+    // Phone, matric, bank details and ID photo stay in users/ and private/.
+    match /profiles/{userId} {
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 25;
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['name', 'nameLower', 'bio', 'avatar', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.get('nameLower', '') is string && request.resource.data.get('nameLower', '').size() <= 80
+        && request.resource.data.get('bio', '') is string && request.resource.data.get('bio', '').size() <= 160
+        && request.resource.data.get('avatar', '') is string && request.resource.data.get('avatar', '').size() <= 60000;
+      allow delete: if isSelf(userId) || isAdmin();
+    }
+
     match /uids/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn() && request.auth.uid == uid
@@ -107,12 +121,12 @@ service cloud.firestore {
     }
 
     match /admins/{adminId} {
-      allow get: if adminId == '_first' || isSelf(adminId) || isAdmin();
+      allow get: if isSelf(adminId) || isAdmin();
       allow list: if isAdmin();
       
-      allow create: if signedIn()
-        && !exists(/databases/$(database)/documents/admins/_first)
-        && (adminId == '_first' || isSelf(adminId));
+      // Admins are created by hand in the Firebase console (see ADMIN_SETUP.md).
+      // Existing admins may add more.
+      allow create: if isAdmin();
       allow update, delete: if isAdmin();
     }
 
@@ -122,6 +136,21 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
+      function validDone() {
+        return request.resource.data.status == 'done'
+          && changed().hasOnly(['status', 'doneAt', 'cut'])
+          && request.resource.data.doneAt is int
+          && request.resource.data.cut is int
+          && request.resource.data.cut >= 0
+          && request.resource.data.cut <= resource.data.fee
+          && ((request.resource.data.cut == 0
+                && (resource.data.get('promoDiscount', 0) > 0
+                    || (exists(/databases/$(database)/documents/settings/main)
+                        && settings().get('promo', false) == true)))
+              || (request.resource.data.cut > 0
+                  && request.resource.data.cut >= resource.data.fee * 0.4 - 1
+                  && request.resource.data.cut <= resource.data.fee * 0.4 + 1));
+      }
       allow get: if signedIn() && (isAdmin() || resource.data.uid == uname() || resource.data.get('runner', {}).get('uid', '') == uname() || resource.data.status == 'open');
       allow list: if isAdmin() || resource.data.uid == uname() || resource.data.runner.uid == uname() || resource.data.status == 'open';
       allow create: if signedIn()
@@ -131,7 +160,7 @@ service cloud.firestore {
         && request.resource.data.id is string && request.resource.data.id.size() <= 64
         && request.resource.data.createdAt is int
         && request.resource.data.fee is int
-        && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
+        && request.resource.data.fee >= 1000 && request.resource.data.fee <= 1000000
         && request.resource.data.item is string && request.resource.data.item.size() >= 1 && request.resource.data.item.size() <= 200
         && (!('notes' in request.resource.data) || request.resource.data.notes.size() <= 1000)
         && (!('room' in request.resource.data) || request.resource.data.room.size() <= 50)
@@ -161,17 +190,33 @@ service cloud.firestore {
           && request.resource.data.etaMins >= 1 && request.resource.data.etaMins <= 240
           && request.resource.data.etaAt is int)
         
+        // Group join: add exactly yourself (not the owner) to an existing group.
         || (signedIn()
           && resource.data.status == 'open'
+          && resource.data.uid != uname()
+          && 'groupMembers' in resource.data
           && changed().hasOnly(['groupMembers'])
+          && request.resource.data.groupMembers.size() == resource.data.groupMembers.size() + 1
           && request.resource.data.groupMembers.size() <= 20
-          && (uname() in request.resource.data.get('groupMembers', [])
-              || uname() in resource.data.get('groupMembers', [])))
+          && request.resource.data.groupMembers.hasAll(resource.data.groupMembers)
+          && uname() in request.resource.data.groupMembers
+          && !(uname() in resource.data.groupMembers))
+        // Group leave: remove exactly yourself.
+        || (signedIn()
+          && resource.data.status == 'open'
+          && 'groupMembers' in resource.data
+          && changed().hasOnly(['groupMembers'])
+          && request.resource.data.groupMembers.size() == resource.data.groupMembers.size() - 1
+          && resource.data.groupMembers.hasAll(request.resource.data.groupMembers)
+          && uname() in resource.data.groupMembers
+          && !(uname() in request.resource.data.groupMembers))
         
         || (isOwner()
           && resource.data.status in ['open', 'taken']
           && request.resource.data.status == 'cancelled'
-          && changed().hasOnly(['status', 'cancelledAt']))
+          && changed().hasOnly(['status', 'cancelledAt', 'cancelReason'])
+          && (!('cancelReason' in request.resource.data)
+              || (request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() <= 80)))
         
         || (isOwner()
           && resource.data.status == 'open'
@@ -191,7 +236,7 @@ service cloud.firestore {
           && request.resource.data.notes.size() <= 1000
           && request.resource.data.room.size() <= 50
           && request.resource.data.fee is int
-          && request.resource.data.fee >= 0 && request.resource.data.fee <= 1000000
+          && request.resource.data.fee >= 1000 && request.resource.data.fee <= 1000000
           && request.resource.data.get('promoDiscount', 0) >= 0
           && request.resource.data.get('promoDiscount', 0) <= request.resource.data.fee
           && (!changed().hasAny(['promoDiscount', 'fee', 'promoCode']) || request.resource.data.get('promoDiscount', 0) == 0 || validPromo())
@@ -202,9 +247,12 @@ service cloud.firestore {
           && (isOwner() || isRunner())
           && request.resource.data.status == 'open'
           && changed().hasOnly(['status', 'runner', 'pin', 'takenAt', 'paid',
-                                'received', 'claim', 'bumpedAt', 'dropLog'])
+                                'received', 'claim', 'bumpedAt', 'dropLog', 'price'])
           && !('runner' in request.resource.data)
           && !('pin' in request.resource.data)
+          && !('price' in request.resource.data)
+          && !('paid' in request.resource.data)
+          && !('received' in request.resource.data)
           && request.resource.data.get('dropLog', []).size()
                == resource.data.get('dropLog', []).size() + 1
           && request.resource.data.get('dropLog', []).size() <= 50
@@ -214,7 +262,11 @@ service cloud.firestore {
         || (isRunner()
           && resource.data.status == 'taken'
           && request.resource.data.status == 'bought'
-          && changed().hasOnly(['status', 'boughtAt']))
+          && changed().hasOnly(['status', 'boughtAt'])
+          && resource.data.get('price', {}).keys().hasAny(['confirmedAt'])
+          && request.resource.data.boughtAt is int
+          && request.resource.data.boughtAt >= request.time.toMillis() - 3600000
+          && request.resource.data.boughtAt <= request.time.toMillis() + 3600000)
         
         || (isRunner()
           && resource.data.status in ['taken', 'bought']
@@ -278,20 +330,27 @@ service cloud.firestore {
           && request.resource.data.review.by == uname()
           && request.resource.data.review.text.size() <= 500)
         
+        // The customer's "I received it" tap completes the order.
+        || (isOwner()
+          && resource.data.status == 'bought'
+          && validDone())
+
+        // Fallback so a courier is not stuck if the customer never taps:
+        // allowed only 12 hours after the item was bought.
         || (isRunner()
           && resource.data.status == 'bought'
-          && request.resource.data.status == 'done'
-          && changed().hasOnly(['status', 'doneAt', 'cut'])
-          && request.resource.data.cut is int
-          && request.resource.data.cut >= 0
-          && request.resource.data.cut <= resource.data.fee
-          && ((request.resource.data.cut == 0
-                && (resource.data.get('promoDiscount', 0) > 0
-                    || (exists(/databases/$(database)/documents/settings/main)
-                        && settings().get('promo', false) == true)))
-              || (request.resource.data.cut > 0
-                  && request.resource.data.cut >= resource.data.fee * 0.4 - 1
-                  && request.resource.data.cut <= resource.data.fee * 0.4 + 1)));
+          && resource.data.get('boughtAt', 0) > 0
+          && request.time.toMillis() >= resource.data.boughtAt + 43200000
+          && validDone())
+
+        // After an order is done, the courier counts it once in their own
+        // stats. The stats write must be in the same batch (see stats rules).
+        || (isRunner()
+          && resource.data.status == 'done'
+          && changed().hasOnly(['statCounted'])
+          && request.resource.data.statCounted == true
+          && !resource.data.get('statCounted', false)
+          && getAfter(/databases/$(database)/documents/stats/$(uname())).data.get('lastDoneOrder', '') == orderId);
       allow delete: if isAdmin();
     }
 
@@ -347,12 +406,24 @@ service cloud.firestore {
     }
 
     match /stats/{uid} {
+      // A delivery is counted only against a real finished order of this
+      // courier that has not been counted yet; the order is flagged
+      // statCounted in the same batch (see the orders rules).
+      function countsDone(oid) {
+        let o = get(/databases/$(database)/documents/orders/$(oid)).data;
+        return o.get('runner', {}).get('uid', '') == uid
+          && o.status == 'done'
+          && !o.get('statCounted', false)
+          && getAfter(/databases/$(database)/documents/orders/$(oid)).data.get('statCounted', false) == true;
+      }
       allow get, list: if signedIn();
       allow create: if signedIn()
         && ((uid == uname()
+             && request.resource.data.keys().hasOnly(['name', 'done', 'weekKey', 'weekDone', 'lastDoneOrder'])
              && request.resource.data.get('done', 0) == 1
              && request.resource.data.get('weekDone', 1) == 1
-             && !('ratingCount' in request.resource.data))
+             && request.resource.data.get('lastDoneOrder', '') != ''
+             && countsDone(request.resource.data.lastDoneOrder))
             || (request.resource.data.get('ratingCount', 0) == 1
                 && request.resource.data.get('lastRatedOrder', '') != ''
                 && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.get('ratingSum', 0)))
@@ -361,8 +432,10 @@ service cloud.firestore {
                 && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.get('cRatingSum', 0))));
       allow update: if signedIn()
         && (((uid == uname()
-             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'name', 'weekKey', 'weekDone'])
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'name', 'weekKey', 'weekDone', 'lastDoneOrder'])
              && request.resource.data.done == resource.data.get('done', 0) + 1
+             && request.resource.data.get('lastDoneOrder', '') != ''
+             && countsDone(request.resource.data.lastDoneOrder)
              && request.resource.data.weekKey is string
              && request.resource.data.weekKey.matches('^\\d{4}-W\\d{2}$')
              && request.resource.data.weekDone is int
@@ -396,13 +469,23 @@ service cloud.firestore {
         && request.resource.data.members[0] < request.resource.data.members[1]
         && request.resource.data.fromName.size() <= 80
         && request.resource.data.toName.size() <= 80;
-      allow update: if signedIn()
+      // The sender may re-send their own still-pending request (set() on an existing doc is an update).
+      allow update: if (signedIn()
+        && resource.data.from == uname()
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to
+        && request.resource.data.fromName.size() <= 80
+        && request.resource.data.toName.size() <= 80)
+        || (signedIn()
         && resource.data.to == uname()
         && request.resource.data.status == 'accepted'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         && request.resource.data.members == resource.data.members
         && request.resource.data.from == resource.data.from
-        && request.resource.data.to == resource.data.to;
+        && request.resource.data.to == resource.data.to);
       allow delete: if signedIn() && uname() in resource.data.members;
     }
 
@@ -415,12 +498,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted';
       allow update: if signedIn()
         && uname() in resource.data.members
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastBy', 'read', 'names', 'members'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastBy', 'lastId', 'read', 'names', 'members'])
         && request.resource.data.members == resource.data.members
         && request.resource.data.lastText.size() <= 500;
       allow delete: if isAdmin();
       match /messages/{mid} {
-        allow read: if signedIn() && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members;
+        // pairId is 'a~b' (enforced on dms create), so no thread doc is needed to read.
+        // Reading via get(dms/pairId) failed on a brand-new chat and killed the listener.
+        allow read: if signedIn() && uname() in pairId.split('~');
         allow create: if signedIn()
           && request.resource.data.uid == uname()
           && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members

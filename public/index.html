@@ -40,6 +40,7 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/core.js"></script>
+<script src="js/motion.js" defer></script>
 <script>$('#logoMark').innerHTML = LOGO;
 function hideOv(el){
   const tok = el._tok = (el._tok || 0) + 1;
@@ -66,9 +67,16 @@ function afterRender(ch){
   if(ch){
     app.querySelectorAll('.orders>.order,.posts>.post').forEach((e,i) => e.style.setProperty('--i', Math.min(i, 3)));
   }
-  if('IntersectionObserver' in window){
-    const io = new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ e.target.classList.add('in'); REVEALED.add(e.target.classList[0]); io.unobserve(e.target); } }), {threshold:.3});
-    app.querySelectorAll('.steps,.split').forEach(el => { if(REVEALED.has(el.classList[0])) return; el.classList.add('rv'); io.observe(el); });
+  /* The 60/40 bar (.split) is clipped to nothing until revealed, and an IntersectionObserver treats a fully
+     clipped element as not visible, so it can never trigger itself. Watch its parent instead and reveal the
+     bar when the parent scrolls into view. (.steps items are revealed by motion.js.) */
+  let reduce = false; try{ reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(_){}
+  if(!reduce && 'IntersectionObserver' in window){
+    const io = new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ const el = e.target._rvFor; if(el){ el.classList.add('in'); REVEALED.add('split'); } io.unobserve(e.target); } }), {threshold:.2});
+    app.querySelectorAll('.split').forEach(el => {
+      if(REVEALED.has('split') || !el.parentElement) return;
+      el.classList.add('rv'); el.parentElement._rvFor = el; io.observe(el.parentElement);
+    });
   }
 }
 function acceptText(o, r){
@@ -102,6 +110,7 @@ function routeNote(){
 }
 const onlineNote = () => { const n = onlineCourierCount(); return `<p class="note ok">${ico('users')}<span><b>${n} courier${n === 1 ? '' : 's'} online now</b> — most requests are accepted within a few minutes.</span></p>`; };
 function openUserProfile(uid){
+  if(ME && uid === ME.username){ if(CHAT.oid) closeChat(true, true); if(DM.pairId) closeDM(true); location.hash = '#account'; window.scrollTo(0, 0); return; }
   PROF_USER = uid;
   if(CHAT.oid) closeChat(true, true);
   if(DM.pairId) closeDM(true);
@@ -198,7 +207,7 @@ function renderAuth(){
   const el = $('#auth'); if(!el) return;
   renderNav();
   el.innerHTML = ME
-    ? `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><a class="icon-btn bell-btn" href="#inbox" aria-label="Notifications">${ico('bell')}<span class="count bell-count" id="notifCount" hidden>0</span></a><div class="seg" role="group" aria-label="Switch mode"><button type="button" data-mode="requester" aria-pressed="${MODE() === 'requester'}">Request</button><button type="button" data-mode="runner" aria-pressed="${MODE() === 'runner'}">Earn</button></div>${MODE() === 'requester' ? `<a class="btn primary sm desk" href="#order">${ico('plus')}Request a task</a>` : ''}<div class="menu"><button class="who" id="menuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avHTML(ME.name, ME.avatar)}<span class="who-n">${esc(ME.name.split(' ')[0])}</span>${ico('chevron-down','chev')}</button><div class="menu-pop" id="menuPop" role="menu" hidden><div class="menu-head"><b>${esc(ME.name)}</b><small>@${esc(ME.username)}</small></div><a role="menuitem" href="#account">${ico('user')}Account</a><button role="menuitem" id="installBtn" type="button" hidden>${ico('download')}Install app</button><button role="menuitem" id="logoutBtn" type="button">${ico('log-out')}Log out</button></div></div>`
+    ? `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><a class="icon-btn bell-btn" href="#inbox" aria-label="Notifications">${ico('bell')}<span class="count bell-count" id="notifCount" hidden>0</span></a><div class="seg" role="group" aria-label="Switch mode"><button type="button" data-mode="requester" aria-pressed="${MODE() === 'requester'}">Request</button><button type="button" data-mode="runner" aria-pressed="${MODE() === 'runner'}">Earn</button></div>${MODE() === 'requester' ? `<a class="btn primary sm desk" href="#order">${ico('plus')}Request a task</a>` : ''}<div class="menu"><button class="who" id="menuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avHTML(ME.name, ME.avatar)}<span class="who-n">${esc(ME.name.split(' ')[0])}</span>${ico('chevron-down','chev')}</button><div class="menu-pop" id="menuPop" role="menu" hidden><div class="menu-head"><b>${esc(ME.name)}</b><small>@${esc(ME.username)}</small></div><a role="menuitem" href="#account">${ico('user')}My profile</a><button role="menuitem" id="installBtn" type="button" hidden>${ico('download')}Install app</button><button role="menuitem" id="logoutBtn" type="button">${ico('log-out')}Log out</button></div></div>`
     : `<button type="button" class="icon-btn" id="themeBtn" aria-label="Switch color theme">${ico(getTheme() === 'dark' ? 'sun' : 'moon')}</button><button class="btn sm" id="installBtn" type="button" hidden>${ico('download')}Install</button><a class="btn sm desk" href="#login">Log in</a><a class="btn primary sm" href="#signup">Sign up</a>`;
   const ib = el.querySelector('#installBtn'); if(ib && window.__installPrompt) ib.hidden = false;
 }
@@ -395,38 +404,46 @@ function receivedReviewsHTML(){
   const row = (r, who) => `<div class="price-row"><span>${esc(who)}</span><b>${starsStr(r.stars)}${r.text ? ' “' + esc(r.text) + '”' : ''}</b></div>`;
   return '<h3>Reviews I\'ve received</h3>' + cr.map(o => row(o.review, 'As courier: ' + o.item)).join('') + ur.map(o => row(o.custReview, 'As customer: ' + o.item)).join('');
 }
+let ACCTTAB = 'profile';
+const ACCT_TABS = [['profile','Profile','user'],['payouts','Payouts','banknote'],['security','Security','key-round'],['friends','Friends','users'],['privacy','Privacy','shield-check']];
 function viewAccount(){
   const p = getPay(), t = strikesOf(ME.username), v = VSTAT[ME.vstatus] || VSTAT[''], g = ME.gender, priv = privateOf(ME.username);
   const pay = {bank: ME.bank || p.bank || '', account: ME.account || p.account || '', accName: ME.accName || p.accName || ''};
-  return pageHead('Account', esc(ME.name), '@' + esc(ME.username)) + `<div class="two acct">
-  <div class="panel"><h3>Contact details</h3><div class="av-row">${avHTML(ME.name, ME.avatar, 'lg')}<div><input type="file" id="av-file" accept="image/*" hidden><button class="btn sm" type="button" id="avPick">${ME.avatar ? 'Change photo' : 'Add a profile photo'}</button>${ME.avatar ? ' <button class="btn sm" type="button" id="avDel">Remove</button>' : ''}</div></div><div class="price-row"><span>Name</span><b>${esc(ME.name)}</b></div><div class="price-row"><span>Phone</span><b>${esc(ME.phone)}</b></div><div class="price-row"><span>Username</span><b>${esc(ME.username)}</b></div><div class="price-row"><span>Gender</span><b>${g ? esc(g[0].toUpperCase() + g.slice(1)) : 'Not set'}</b></div>
+  const mine = ME.role === 'runner';
+  return pageHead('Profile', 'Your profile', '') + `<div class="prof-hero panel acct-hero"><div class="av-wrap">${avHTML(ME.name, ME.avatar, 'lg')}<input type="file" id="av-file" accept="image/*" hidden><button class="av-edit" type="button" id="avPick" aria-label="${ME.avatar ? 'Change photo' : 'Add a photo'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button></div><div class="prof-info"><h2>${esc(ME.name)}</h2><p class="muted">@${esc(ME.username)}</p>${ME.bio ? `<p class="prof-bio">${esc(ME.bio)}</p>` : ''}<div class="meta"><span class="badge ${mine ? 'b-taken' : 'b-open'}">${mine ? 'Courier' : 'Customer'}</span><span class="badge ${v[1]}">${v[0]}</span></div>${ME.avatar ? '<button class="linkbtn av-remove" type="button" id="avDel">Remove photo</button>' : ''}</div></div>
+  <div class="acct-tabs" role="tablist" aria-label="Profile sections">${ACCT_TABS.map(([k, l, ic]) => `<button type="button" role="tab" id="atab-${k}" data-atab="${k}" aria-controls="acct-body" aria-selected="${ACCTTAB === k}" tabindex="${ACCTTAB === k ? 0 : -1}">${ico(ic)}${l}</button>`).join('')}</div>
+  <div class="two acct" id="acct-body" role="tabpanel" data-tab="${ACCTTAB}">
+  <div data-sec="profile" class="panel"><h3>Contact details</h3><div class="price-row"><span>Name</span><b>${esc(ME.name)}</b></div><div class="price-row"><span>Phone</span><b>${esc(ME.phone)}</b></div><div class="price-row"><span>Username</span><b>${esc(ME.username)}</b></div><div class="price-row"><span>Gender</span><b>${g ? esc(g[0].toUpperCase() + g.slice(1)) : 'Not set'}</b></div></div>
+  <div data-sec="profile" class="panel"><h3>About you</h3>
+    <form id="bioForm" novalidate class="stack-form"><label for="ac-bio">Bio <small>Shown on your profile</small></label><textarea id="ac-bio" maxlength="160" rows="3" placeholder="A little about you…">${esc(ME.bio || '')}</textarea><div><button class="btn sm" type="submit">Save bio</button></div></form></div>
+  <div data-sec="payouts" class="panel"><h3>Payout details</h3>
     ${pay.account ? `<div class="price-row"><span>Payout account</span><b>${esc(pay.bank)} ${esc(pay.account)}</b></div>` : '<p class="hint">Add your payout account below so customers can pay you. It is saved to your account, not just this device.</p>'}
-    <form id="bioForm" novalidate style="display:grid;gap:6px;margin-bottom:14px"><label for="ac-bio">Bio <small>Shown on your profile</small></label><textarea id="ac-bio" maxlength="160" rows="2" placeholder="A little about you…">${esc(ME.bio || '')}</textarea><div><button class="btn sm" type="submit">Save bio</button></div></form>
     <form id="payForm" novalidate><div class="grid2">
       <label for="pay-bank">Bank<input id="pay-bank" value="${esc(pay.bank)}" placeholder="Moniepoint"></label>
       <label for="pay-acct">Account number<input id="pay-acct" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(pay.account)}" placeholder="10 digits"></label>
       <label for="pay-name">Account name<input id="pay-name" value="${esc(pay.accName)}"></label>
-    </div><div><button class="btn sm" type="submit">Save payout details</button></div></form>
+    </div><div><button class="btn sm" type="submit">Save payout details</button></div></form></div>
+  <div data-sec="profile" class="panel"><h3>Ratings and record</h3>
     ${ratingRow()}
     <div class="price-row"><span>As a customer</span><b>${custRatingOf(ME.username).n ? ico('star','fill') + ' ' + custRatingOf(ME.username).avg.toFixed(1) + ' from ' + custRatingOf(ME.username).n + ' deliveries' : 'Not rated yet'}</b></div>
     <div class="price-row"><span>Courier record</span><b>${t.done} delivered · ${t.cancels} cancelled · ${t.noshows} no-show${t.noshows === 1 ? '' : 's'}</b></div>
     ${receivedReviewsHTML()}<div><button class="btn" id="logoutBtn2" type="button">Log out</button></div></div>
-  <div class="panel"><h3>Courier verification</h3><div class="price-row"><span>Status</span><span class="badge ${v[1]}">${v[0]}</span></div>
+  <div data-sec="payouts" class="panel"><h3>Courier verification</h3><div class="price-row"><span>Status</span><span class="badge ${v[1]}">${v[0]}</span></div>
     ${ME.vstatus === 'verified' ? '<p class="hint">Your matric number has been checked. Customers see a Verified badge next to your name.</p>' : (priv.matric && ME.vstatus !== 'rejected') ? `<p class="hint">Your student ID <b>${esc(priv.matric)}</b> was sent to the admins at sign-up${ME.vstatus === 'pending' ? ' and is waiting for review' : ''}.</p>${priv.idPhoto ? `<img class="idthumb" src="${esc(priv.idPhoto)}" alt="ID card photo">` : `<form id="idPhotoForm" novalidate><p class="hint">Add a photo of your ID card to speed up verification.</p><label for="ip-photo">Photo of student ID<input id="ip-photo" type="file" accept="image/*" required></label><div><button class="btn primary sm" type="submit">Add ID photo</button></div></form>`}` : `<form id="verForm" novalidate><p class="note" id="verErr" role="alert" hidden></p><p class="hint">An admin checks your matric number${REQUIRE_VERIFIED ? ' before you can accept tasks' : ''}. A photo of your student ID makes it faster.</p><label for="v-matric">Matric or student ID number<input id="v-matric" value="${esc(ME.matric)}" required></label><label for="v-photo">Photo of student ID <small>Optional</small><input id="v-photo" type="file" accept="image/*"></label><div><button class="btn primary sm" type="submit">${ME.vstatus === 'pending' ? 'Resubmit' : 'Submit for verification'}</button></div></form>`}</div>
-  <div class="panel"><h3>Password recovery</h3><p class="hint">Save a recovery code and you can reset your password yourself if you forget it — no need to wait for support. Treat the code like a password: anyone who has it can reset your password.</p><div id="recState"><p class="hint">Checking…</p></div></div>
-  <div class="panel"><form id="pwForm" novalidate><h3>Change password</h3>
+  <div data-sec="security" class="panel"><h3>Password recovery</h3><p class="hint">Save a recovery code and you can reset your password yourself if you forget it — no need to wait for support. Treat the code like a password: anyone who has it can reset your password.</p><div id="recState"><p class="hint">Checking…</p></div></div>
+  <div data-sec="security" class="panel"><form id="pwForm" novalidate><h3>Change password</h3>
     <p class="note" id="authErr" role="alert" hidden></p>
     <label for="p-old">Current password<input id="p-old" type="password" autocomplete="current-password" required></label>
     <label for="p-new">New password <small>At least 8 characters</small><input id="p-new" type="password" autocomplete="new-password" required></label>
     <label for="p-rec">Recovery code <small>Optional. Needed only to keep recovery working with the new password — leave blank and recovery is turned off</small><input id="p-rec" autocomplete="off" autocapitalize="characters"></label>
     <div><button class="btn primary" type="submit">Update password</button></div></form></div>
-  <div class="panel"><h3>Invite friends</h3><p class="hint">Share your link. Friends who sign up with it count towards your referrals.</p>
+  <div data-sec="friends" class="panel"><h3>Invite friends</h3><p class="hint">Share your link. Friends who sign up with it count towards your referrals.</p>
     <div class="price-row"><span>Your referral link</span><b><span class="num">${esc(location.origin + location.pathname)}?ref=${esc(ME.username)}</span></b></div>
     <div class="price-row"><span>Referrals</span><b id="refCount">…</b></div>
     <div><button class="btn sm" type="button" id="copyRef">Copy invite link</button></div></div>
-  ${friendsPanelHTML()}
-  <div class="panel"><h3>Blocked users</h3>${(ME.blocks && ME.blocks.length) ? ME.blocks.map(u => `<div class="f-row"><span class="chatav">${avHTML(nameOfUser(u), '')}</span><span class="fr-mid"><b>${esc(nameOfUser(u))}</b> <small class="muted">@${esc(u)}</small></span><span class="fr-acts"><button class="btn sm" type="button" data-unblock="${esc(u)}">Unblock</button></span></div>`).join('') : '<p class="hint">You have not blocked anyone. Blocked users are hidden from your board, search, friends and chats.</p>'}</div>
-  <div class="panel danger"><h3>Your data and account</h3>
+  <div data-sec="friends" class="contents">${friendsPanelHTML()}</div>
+  <div data-sec="privacy" class="panel"><h3>Blocked users</h3>${(ME.blocks && ME.blocks.length) ? ME.blocks.map(u => `<div class="f-row"><span class="chatav">${avHTML(nameOfUser(u), '')}</span><span class="fr-mid"><b>${esc(nameOfUser(u))}</b> <small class="muted">@${esc(u)}</small></span><span class="fr-acts"><button class="btn sm" type="button" data-unblock="${esc(u)}">Unblock</button></span></div>`).join('') : '<p class="hint">You have not blocked anyone. Blocked users are hidden from your board, search, friends and chats.</p>'}</div>
+  <div data-sec="privacy" class="panel danger"><h3>Your data and account</h3>
     <p class="hint">Download everything we hold about you: your profile, your orders, your posts and your chat messages.</p>
     <div><button class="btn sm" type="button" id="dlData">Download my data (JSON)</button></div>
     <hr><h3>Delete account</h3>
@@ -451,10 +468,23 @@ async function downloadMyData(){
 async function deleteMyAccount(){
   confirmBox('Delete your account?', 'This permanently deletes your profile and cannot be undone. Open tasks you posted will be cancelled and your payout details removed.', 'Yes, delete my account', async () => {
     try{
-      for(const o of S.orders.filter(x => x.uid === ME.username && x.status === 'open')){ try{ await transactOrder(o.id, c => c.status === 'open' ? {...c, status:'cancelled', cancelledAt:Date.now()} : c); }catch(_){} }
-      if(auth && auth.currentUser){ try{ await auth.currentUser.delete(); }catch(_){} }
-      if(db){ await db.doc('users/' + ME.username).delete(); try{ await db.doc('private/' + ME.username).delete(); }catch(_){} try{ await db.doc('recovery/' + ME.username).delete(); }catch(_){} try{ await db.doc('stats/' + ME.username).delete(); }catch(_){} }
+      // Re-authenticate first: Auth deletion needs a recent login, and it must be the LAST step
+      // (once the Auth user is gone, Firestore rejects every delete).
+      if(auth && auth.currentUser){
+        const cu = auth.currentUser;
+        try{
+          if(cu.providerData.some(p => p.providerId === 'google.com')) await cu.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider());
+          else { const pw = window.prompt('Enter your password to confirm deleting your account.'); if(!pw) return; await cu.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(cu.email, pw)); }
+        }catch(_){ return toast('Could not confirm it is you. Nothing was deleted.'); }
+      }
+      for(const o of S.orders.filter(x => x.uid === ME.username && x.status === 'open')){ try{ await transactOrder(o.id, c => c.status === 'open' ? {...c, status:'cancelled', cancelledAt:Date.now(), cancelReason:'Account deleted'} : c); }catch(_){} }
+      if(db){
+        for(const col of ['stats', 'profiles', 'recovery', 'private']){ try{ await db.doc(col + '/' + ME.username).delete(); }catch(_){} }
+        await db.doc('users/' + ME.username).delete();
+        if(auth && auth.currentUser){ try{ await db.doc('uids/' + auth.currentUser.uid).delete(); }catch(_){} }
+      }
       else { const all = lsGet('lazynile_users', {}); delete all[ME.username]; lsSet('lazynile_users', all); }
+      if(auth && auth.currentUser){ try{ await auth.currentUser.delete(); }catch(_){} }
       signOut(); location.hash = '#home'; toast('Your account has been deleted');
     }catch(_){ toast('Could not delete your account. Contact support.'); }
   });
@@ -631,18 +661,18 @@ function orderCard(o){
   if(o.notes) body += `<div class="meta"><span>Note: <b>${esc(o.notes)}</b></span></div>`;
   if(o.status === 'open' && !ex){
     const g = groupShare(o);
-    if(g.count > 1) body += `<div class="meta"><span>${ico('users')}Group task · ${g.count} people · <b class="num">${naira(o.fee - (o.promoDiscount || 0))}</b> split ≈ <b class="num">${naira(g.perPerson)}</b> each (${esc(o.name)}${(o.groupMembers || []).map(u => { const x = S.users.find(z => z.username === u); return ', ' + esc(x ? x.name : u); }).join('')})</span></div>`;
+    if(g.count > 1) body += `<div class="meta"><span>${ico('users')}Group task · ${g.count} people · <b class="num">${naira(o.fee - (o.promoDiscount || 0))}</b> split ≈ <b class="num">${naira(g.perPerson)}</b> each (${esc(o.name)}${(o.groupMembers || []).map(u => ', ' + esc(nameOfUser(u))).join('')})</span></div>`;
     else if(!mine) body += `<div class="meta"><span>${ico('users')}Roommates sharing this task? <button class="btn sm" type="button" data-join="${esc(o.id)}">Join group</button> ${MODE() !== 'runner' ? `<button class="btn sm" type="button" data-group="${esc(o.id)}">Share invite</button>` : ''}</span></div>`;
     if((o.groupMembers || []).includes(ME.username)) body += `<div class="meta"><span>You are in this group. <button class="btn sm" type="button" data-leave="${esc(o.id)}">Leave group</button></span></div>`;
     if(o.promoCode) body += `<div class="meta"><span>${ico('gift')}Promo <b>${esc(o.promoCode)}</b> applied: −${naira(o.promoDiscount || 0)} off the fee</span></div>`;
   }
   if(o.runner) body += `<div class="meta"><span>Courier: ${o.runner.av ? avHTML(o.runner.name, o.runner.av, 'xs') : ''}<b>${esc(o.runner.name)}</b></span><span class="num">${esc(myCourierPhone(o))}</span><span>${(badgeOf(doneCountOf(o.runner.uid)))}</span><span>${ico('timer')} ETA ${esc(etaText(o))}</span>${ratingChip(o.runner.uid)}${o.runner.verified ? `<span class="vchip">${ico('user-check')}Verified</span>` : ''}${topRatedChip(o.runner.uid)}${strikeChip(o.runner.uid)}<button class="btn sm" type="button" data-prof="${esc(o.runner.uid)}">Profile</button></div>`;
   const live = o.status === 'taken' || o.status === 'bought';
+  if(o.status === 'cancelled' && o.cancelReason) body += `<div class="meta"><span>Reason: ${esc(o.cancelReason)}</span></div>`;
   if(o.price) body += `<div class="meta"><span>Item price: <b class="num">${naira(o.price.amount)}</b>${o.price.confirmedAt ? ' · confirmed · total with fee <b class="num">' + naira(o.price.amount + o.fee - (o.promoDiscount || 0)) + '</b>' : ' · waiting for the customer to confirm in chat'}</span></div>`;
   if(mine && o.runner && contactOf(o).account && (live || o.status === 'done')) body += `<div class="meta pay"><span>Pay your courier: <b>${esc(contactOf(o).bank || '')} <span class="num">${esc(contactOf(o).account)}</span></b>${contactOf(o).accName ? ' · ' + esc(contactOf(o).accName) : ''}</span><button class="btn sm" data-copy-acct="${esc(contactOf(o).account)}">${ico('copy')}Copy account</button></div>`;
   if(myRun && live) body += `<div class="meta"><span>${ico('timer')}Your ETA:</span>${[10, 20, 30, 45, 60].map(m => `<button class="btn sm${o.etaMins === m ? ' primary' : ''}" type="button" data-eta-set="${m}" data-eta-id="${o.id}">${m}m</button>`).join('')}<span class="hint">${esc(etaText(o))}</span></div>`;
-  if(myRun && o.status === 'bought') body += `<div class="meta"><span>When you arrive, ask the customer for their 6-digit code to finish.</span></div>`;
-  if(live && mine && myPin(o)) body += `<div class="pin-box">${ico('key-round')}<div><span>Handover code</span><b class="num">${esc(myPin(o))}</b></div><small>Give it to the courier only when you get your order.</small></div>`;
+  if(myRun && o.status === 'bought') body += `<div class="meta"><span>When you hand over the order, the customer taps “I received it” to finish. If they don’t, you can finish it yourself 12 hours after buying.</span></div>`;
   if(live || o.status === 'done'){
     const pd = `<span class="st ${o.paid ? 'ok' : ''}">${ico(o.paid ? 'circle-check' : 'circle')}${o.paid ? 'Customer paid' : 'Not paid yet'}</span>`, rc = `<span class="st ${o.received ? 'ok' : ''}">${ico(o.received ? 'circle-check' : 'circle')}${o.received ? 'Courier received' : 'Payment not confirmed'}</span>`;
     body += `<div class="meta">${pd}${rc}${o.paid && o.paid.receipt ? `<a href="${o.paid.receipt}" target="_blank" rel="noopener">View receipt</a>` : ''}</div>`;
@@ -658,8 +688,10 @@ function orderCard(o){
   }
   if(live){
     acts = (myRun && o.status === 'taken' ? `<button class="btn dark sm" data-bought="${o.id}">${ico('shopping-bag')}Item bought</button>` : '')
-      + (myRun && o.status === 'bought' ? `<button class="btn dark sm" data-done="${o.id}">${ico('package-check')}Mark delivered (enter code)</button>` : '')
+      + (mine && o.status === 'bought' ? `<button class="btn primary sm" data-done="${o.id}">${ico('package-check')}I received it</button>` : '')
+      + (myRun && o.status === 'bought' && Date.now() >= (o.boughtAt || 0) + COMPLETE_FALLBACK_MS ? `<button class="btn dark sm" data-done="${o.id}">${ico('package-check')}Finish (customer didn’t confirm)</button>` : '')
       + (myRun ? `<button class="btn sm" data-accept-text="${o.id}">${ico('copy')}Copy accept message</button>` : '')
+      + (mine && o.status === 'taken' ? `<button class="btn sm" data-reassign="${o.id}">${ico('user-check')}Reassign courier</button>` : '')
       + (mine && o.status === 'taken' && noShowDue(o) ? `<button class="btn sm" data-noshow="${o.id}">${ico('flag')}Courier didn't show</button>` : '')
       + (mine && !o.paid ? `<button class="btn sm" data-paid="${o.id}">${ico('banknote')}I've paid</button>` : '')
       + (myRun && o.paid && !o.received ? `<button class="btn sm" data-received="${o.id}">${ico('circle-check')}Payment received</button>` : '')
@@ -735,7 +767,7 @@ function viewList(kind){
   }
   if(kind === 'jobs') pre = settleNote() + routeNote() + `<div style="margin-bottom:12px"><a class="btn sm" href="#earnings">${ico('banknote')}Earnings and settlement</a></div>`;
   const online = isOnline(ME.username);
-  const inner = !S.ready ? '<div class="empty">' + ico('loader-circle','spin') + '<p>Loading…</p></div>' : !list.length ? `<div class="empty"><span class="empty-ic">${ico('inbox')}</span><h3>${L.empty[0]}</h3><p>${L.empty[1]}</p>${L.empty[2] ? `<div class="cta-row">${L.empty[2]}</div>` : ''}</div>` : `<div class="orders">${list.map(orderCard).join('')}</div>`;
+  const inner = !S.ready ? '<div class="skel-list" role="status" aria-label="Loading">' + '<div class="skel-card"><i class="skel sk-av"></i><span><i class="skel sk-l1"></i><i class="skel sk-l2"></i></span></div>'.repeat(3) + '</div>' : !list.length ? `<div class="empty"><span class="empty-ic">${ico('inbox')}</span><h3>${L.empty[0]}</h3><p>${L.empty[1]}</p>${L.empty[2] ? `<div class="cta-row">${L.empty[2]}</div>` : ''}</div>` : `<div class="orders">${list.map(orderCard).join('')}</div>` + ((kind === 'orders' || kind === 'jobs') && hasMoreOrders(kind) ? `<div class="cta-row" style="margin-top:14px"><button class="btn" type="button" data-more-orders="1">Show older tasks</button></div>` : '');
   const bar = kind === 'board' ? `<div class="rstrip"><button class="sw ${online ? 'on' : ''}" type="button" role="switch" aria-checked="${online}" data-online="${online ? 0 : 1}"><i></i><span>${online ? 'Online' : 'Offline'}</span></button><span style="font-size:.85rem">${online ? 'You can accept tasks.' : 'Go online to accept tasks.'}</span><span class="hint">${ico('users')}<b>${onlineCourierCount()}</b> couriers online now</span></div>` : '';
   return pageHead(L.eyebrow, L.title, L.lead) + `${S.timeout ? '<p class="note">Having trouble reaching the live data. What you see may be out of date.</p>' : ''}${S.mode==='local' ? '<p class="hint" style="margin-bottom:10px">Demo mode: orders are saved in this browser only. Use a second account to test the other role.</p>' : ''}${bar}${pre}
     ${L.tabs.length > 1 ? `<div class="toolbar">${L.tabs.map(([k,l,f]) => `<button class="pill-btn" data-filter="${k}" aria-pressed="${cur[0]===k}">${l} (${all.filter(f).length})</button>`).join('')}</div>` : ''}${inner}`;
@@ -768,6 +800,17 @@ function askText(title, hint, ok, def){
   $('#ask-v').value = def || ''; $('#ask-v').focus(); $('#ask-v').select(); el.onclick = e => { if(e.target.closest('[data-ask-close]')){ hideOv(el); } };
   $('#askForm').onsubmit = e => { e.preventDefault(); const v = $('#ask-v').value.trim(); hideOv(el); ok(v); };
 }
+function askReason(title, hint, reasons, yes, ok){
+  const el = $('#review'); showOv(el);
+  el.innerHTML = `<div class="chat-back" data-ask-close></div><form class="modal" id="askForm"><h3>${title}</h3><p class="hint">${hint}</p><label for="ask-r">Reason<select id="ask-r">${reasons.map(r => `<option>${esc(r)}</option>`).join('')}</select></label><div class="cta-row"><button class="btn primary" type="submit">${esc(yes)}</button><button class="btn" type="button" data-ask-close>Back</button></div></form>`;
+  el.onclick = e => { if(e.target.closest('[data-ask-close]')) hideOv(el); };
+  $('#askForm').onsubmit = e => { e.preventDefault(); const v = $('#ask-r').value; hideOv(el); ok(v); };
+}
+const REASONS = {
+  cancel:['Changed my mind','Ordered by mistake','Taking too long','Found it elsewhere','Other'],
+  drop:['Cannot find the item','Item is out of stock','Cannot reach the customer','Emergency','Other'],
+  reassign:['Courier is taking too long','Courier is not responding','Courier asked to cancel','Other']
+};
 function bindBoard(){
   const app = $('#app');
   const get = id => S.orders.find(o => o.id === id);
@@ -786,7 +829,7 @@ function bindBoard(){
     if(t.dataset.spotgo){ SPOT = t.dataset.spotgo; if(route() === 'board') return render(); location.hash = '#board'; return; }
     if(t.dataset.join){ const o = get(t.dataset.join); if(!o || o.status !== 'open') return; if(o.uid === ME.username) return toast('This is your own task. Share the link so friends can join.'); if(o.groupMembers && o.groupMembers.includes(ME.username)) return toast('You are already in this group.'); const mem = [...(o.groupMembers || []), ME.username]; try{ await transactOrder(o.id, c => c.status !== 'open' ? (() => { throw new Error('gone'); })() : {...c, groupMembers:mem}); toast('Joined. The fee will be split equally.'); }catch(_){ toast('Could not join. It may have been taken.'); } return render(); }
     if(t.dataset.leave){ const o = get(t.dataset.leave); if(!o) return; const mem = (o.groupMembers || []).filter(u => u !== ME.username); try{ await transactOrder(o.id, c => ({...c, groupMembers:mem})); toast('Left the group.'); }catch(_){ toast('Could not leave. Try again.'); } return render(); }
-    if(t.dataset.group){ const o = get(t.dataset.group); if(!o) return; const g = groupShare(o); const names = (g.members || []).map(u => { const x = S.users.find(z => z.username === u); return x ? x.name : u; }); const msg = 'Join my NileDash group task! We split the fee for one trip.\nItem: ' + o.item + '\nFrom: ' + o.from + ' → ' + o.to + '\nFee: ' + naira(Math.max(0, o.fee - (o.promoDiscount || 0))) + ' split ' + g.count + ' ways ≈ ' + naira(g.perPerson) + ' each.\nAlready in: ' + [o.name, ...names].join(', ') + '\nTap Join on this task: ' + location.origin + BASE + '/orders'; if(!await copy(msg, 'Group invite copied')) toast('Could not copy. Try again.'); return; }
+    if(t.dataset.group){ const o = get(t.dataset.group); if(!o) return; const g = groupShare(o); const names = (g.members || []).map(u => nameOfUser(u)); const msg = 'Join my NileDash group task! We split the fee for one trip.\nItem: ' + o.item + '\nFrom: ' + o.from + ' → ' + o.to + '\nFee: ' + naira(Math.max(0, o.fee - (o.promoDiscount || 0))) + ' split ' + g.count + ' ways ≈ ' + naira(g.perPerson) + ' each.\nAlready in: ' + [o.name, ...names].join(', ') + '\nTap Join on this task: ' + location.origin + BASE + '/orders'; if(!await copy(msg, 'Group invite copied')) toast('Could not copy. Try again.'); return; }
     if(t.dataset.prof) return openProfile(t.dataset.prof);
     if(t.id === 'bq-clear'){ BQ.q = ''; BQ.minFee = ''; BQAPPLIED = null; return render(); }
     if(t.dataset.menuitem){ const it = t.dataset.menuitem; if(MODE() === 'runner'){ toast('Switch to Request mode to order this.'); return; } const f = $('#f-item'); if(f) f.value = it; const fs = $('#f-from'); if(fs) fs.value = 'Other'; const fs2 = $('#f-from2'); if(fs2) fs2.value = ''; toast('Item added. Pick the pickup spot and post.'); if(f) f.focus(); return; }
@@ -800,10 +843,19 @@ function bindBoard(){
       catch(_){ toast('Could not repost. Try again.'); }
       return;
     }
+    if(t.dataset.reassign){
+      const cur = get(t.dataset.reassign); if(!cur || cur.status !== 'taken' || !cur.runner || cur.uid !== ME.username) return;
+      if(cur.paid) return toast('You marked this as paid. Use Report a problem so NileDash can help.');
+      return askReason('Reassign to another courier?', cur.runner.name + ' is removed from this task and it goes back on the board. This does not count as a no-show. If you already sent them money, sort that out in chat first.', REASONS.reassign, 'Yes, reassign', async reason => {
+        try{ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, price, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'reassign', reason}]}; }); sysMsg(cur.id, 'The customer reassigned this task (' + reason + '). It is back on the board.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Reassigned. Back on the board.'); }
+        catch(_){ toast('Could not reassign. Try again.'); }
+      });
+    }
+    if(t.dataset.moreOrders){ loadMoreOrders(); toast('Loading older tasks…'); return; }
     if(t.dataset.noshow){
       const cur = get(t.dataset.noshow); if(!cur || cur.status !== 'taken' || !cur.runner) return;
       return confirmBox('Courier did not show up?', cur.runner.name + ' gets a no-show mark on their record and your task goes back on the board.', 'Yes, repost it', async () => {
-        try{ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'noshow'}]}; }); sysMsg(cur.id, cur.runner.name + ' did not show up. The task is back on the board.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Reposted. The courier got a no-show mark.'); }
+        try{ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, price, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'noshow'}]}; }); sysMsg(cur.id, cur.runner.name + ' did not show up. The task is back on the board.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Reposted. The courier got a no-show mark.'); }
         catch(_){ toast('Could not update'); }
       });
     }
@@ -832,21 +884,24 @@ function bindBoard(){
       const cur = get(t.dataset.cancel); if(!cur || cur.status === 'done' || cur.status === 'cancelled') return;
       if(cur.status === 'bought'){ toast('The item is already bought. Use Report a problem instead.'); return; }
       const runnerDrop = cur.status === 'taken' && cur.uid !== ME.username;
-      return confirmBox(runnerDrop ? 'Drop this task?' : 'Cancel this task?', runnerDrop ? 'It goes back on the board for other couriers and the customer is told. This is counted as a cancellation on your record.' : 'This cannot be undone.' + (cur.status === 'taken' ? ' Your courier will be told it was cancelled.' : ''), runnerDrop ? 'Yes, drop it' : 'Yes, cancel', async () => {
+      return askReason(runnerDrop ? 'Drop this task?' : 'Cancel this task?', runnerDrop ? 'It goes back on the board for other couriers and the customer is told. This is counted as a cancellation on your record.' : 'This cannot be undone.' + (cur.status === 'taken' ? ' Your courier will be told it was cancelled.' : ''), runnerDrop ? REASONS.drop : REASONS.cancel, runnerDrop ? 'Yes, drop it' : 'Yes, cancel', async reason => {
         try{
-          if(runnerDrop){ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'cancel'}]}; }); sysMsg(cur.id, cur.runner.name + ' dropped this task. It is back on the board for another courier.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Dropped. Back on the board.'); }
-          else { await transactOrder(cur.id, c => { if(c.status === 'done' || c.status === 'cancelled' || c.status === 'bought') throw new Error('gone'); return {...c, status:'cancelled'}; }); sysMsg(cur.id, 'This task was cancelled.'); toast('Cancelled'); }
+          if(runnerDrop){ await transactOrder(cur.id, c => { if(c.status !== 'taken' || !c.runner) throw new Error('gone'); const {runner, pin, takenAt, paid, received, claim, price, ...rest} = c; return {...rest, status:'open', bumpedAt:Date.now(), dropLog:[...(c.dropLog || []), {uid:runner.uid, name:runner.name, at:Date.now(), type:'cancel', reason}]}; }); sysMsg(cur.id, cur.runner.name + ' dropped this task (' + reason + '). It is back on the board for another courier.'); try{ await putContact(cur.id, {courierUid:'', courierName:'', courierPhone:'', bank:'', account:'', accName:'', pin:''}, true); }catch(_){} toast('Dropped. Back on the board.'); }
+          else { await transactOrder(cur.id, c => { if(c.status === 'done' || c.status === 'cancelled' || c.status === 'bought') throw new Error('gone'); return {...c, status:'cancelled', cancelledAt:Date.now(), cancelReason:reason}; }); sysMsg(cur.id, 'This task was cancelled (' + reason + ').'); toast('Cancelled'); }
         }catch(_){ toast('Could not update'); }
       });
     }
     if(t.dataset.done){
       const cur = get(t.dataset.done); if(!cur || cur.status !== 'bought') return;
-      return askText('Handover code', 'Ask the customer for their 6-digit code and enter it.', async v => {
+      const asCustomer = cur.uid === ME.username;
+      if(!asCustomer && Date.now() < (cur.boughtAt || 0) + COMPLETE_FALLBACK_MS) return toast('The customer confirms delivery. You can finish it yourself 12 hours after buying.');
+      return confirmBox(asCustomer ? 'Confirm you received it?' : 'Finish without the customer?', asCustomer ? 'Only confirm once your order is in your hands.' : 'The customer has not confirmed. This closes the order.', 'Yes, finish', async () => {
         let o = null;
-        try{ o = await transactOrder(cur.id, c => { if(c.status !== 'bought') throw new Error('gone'); if(String(v).trim() !== (contactOf(c).pin || c.pin || '')) throw new Error('pin'); const n = {...c, status:'done', doneAt:Date.now()}; n.cut = S.promo ? 0 : Math.round(n.fee*CUT); return n; }); }
-        catch(e){ return toast(e.message === 'pin' ? 'Wrong code. Ask the customer to check their order card.' : 'Could not update'); }
-        try{ await bumpDoneStat(); }catch(_){} sysMsg(o.id, 'Delivered. Thanks for using NileDash.');
-        toast(o.cut ? `Delivered. Settle ${naira(o.cut)} with NileDash.` : 'Delivered. No settlement during the promo.');
+        try{ o = await transactOrder(cur.id, c => { if(c.status !== 'bought') throw new Error('gone'); const n = {...c, status:'done', doneAt:Date.now()}; n.cut = S.promo ? 0 : Math.round(n.fee*CUT); return n; }); }
+        catch(e){ return toast('Could not update. Try again.'); }
+        if(!asCustomer){ try{ await bumpDoneStat(o.id); }catch(_){} }
+        sysMsg(o.id, asCustomer ? 'Delivery confirmed by the customer. Thanks for using NileDash.' : 'Delivered. Closed by the courier after the customer did not confirm.');
+        toast(asCustomer ? 'Thanks! Order complete.' : (o.cut ? `Delivered. Settle ${naira(o.cut)} with NileDash.` : 'Delivered. No settlement during the promo.'));
       });
     }
   };
@@ -872,12 +927,11 @@ function bindBoard(){
       if(REQUIRE_VERIFIED && fresh.vstatus !== 'verified'){ toast('Get verified on your Account page before accepting tasks.'); return reset(); }
       runner.verified = fresh.vstatus === 'verified';
       if(!privateOf(ME.username).matric && !fresh.matric && d.matric){ await setPrivate({matric:d.matric.trim().toUpperCase()}); if(!fresh.vstatus) await patchUser(ME.username, {vstatus:'pending'}); refreshMe(); }
-      const pin = String(100000 + Math.floor(Math.random()*900000));
       const etaMins0 = {'10-20 mins':20, '25-35 mins':35, '40-60 mins':60}[d.eta] || 35;
       const r = await claimOrder(id, c => ({...c, status:'taken', takenAt:Date.now(), firstTakenAt:c.firstTakenAt || Date.now(), runner, etaMins:etaMins0, etaAt:Date.now()}));
       if(!r.ok){ acceptingId = null; editPay = false; toast('Another courier got this one first.'); return render(); }
       const o = r.order;
-      const cdata = {courierUid:ME.username, courierName:d.name, courierPhone:d.phone, bank:d.bank || '', account:d.account || '', accName:d.accName || '', pin};
+      const cdata = {courierUid:ME.username, courierName:d.name, courierPhone:d.phone, bank:d.bank || '', account:d.account || '', accName:d.accName || ''};
       for(let tries = 0; tries < 3; tries++){ try{ await putContact(o.id, cdata, true); break; }catch(_){ if(tries === 2) toast('Accepted, but your details could not be saved. Check your connection.'); } }
       editPay = false; sysMsg(o.id, 'Courier accepted. ' + d.name + ' is on the way to ' + o.from + '.'); acceptingId = null; FILT.jobs = 'active'; location.hash = '#jobs';
       const ok = await copy(acceptText(o, runnerFull), 'Accepted. Message copied: paste it to the customer');
@@ -894,6 +948,7 @@ const canChat = o => !!(o && ME && o.runner && (o.uid === ME.username || o.runne
 function openChat(oid, fromUrl){
   const o = S.orders.find(x => x.id === oid);
   if(!canChat(o)) return toast('Chat opens once a courier accepts.');
+  closeDM(true);
   closeChat();
   CHAT.returnTo = fromUrl ? (BASE + '/' + route()) : location.pathname;
   CHAT.oid = oid; CHAT.shown = new Set();
@@ -1040,6 +1095,7 @@ function openLocation(oid){
   }, () => { body.innerHTML = '<p class="note">Location was blocked or unavailable. Allow location for this site, or describe where you are in chat.</p>'; }, {enableHighAccuracy:true, timeout:10000});
 }
 $('#chat').addEventListener('click', e => {
+  if(e.target.closest('[data-dm-close]')) return closeDM();
   if(e.target.closest('[data-chat-close]')) return closeChat(true);
   if(e.target.closest('[data-shareloc]')) return openLocation(CHAT.oid);
   const q = e.target.closest('[data-qr]'); if(q) return sendMsg({type:'text', text:q.dataset.qr});
@@ -1306,12 +1362,12 @@ async function socialAct(kind, uid, msg){
 }
 function friendsPanelHTML(){
   const fs = myFriendships();
-  if(!fs.length) return `<div class="panel"><h3>Friends <a class="btn sm" href="#friends" style="float:right">See all</a></h3><p class="hint">Visit someone's profile and tap Add friend. Once you're friends, you can message each other directly.</p></div>`;
+  if(!fs.length) return `<div class="panel"><div class="panel-h"><h3>Friends</h3><a class="btn sm" href="#friends">See all</a></div><p class="hint">Visit someone's profile and tap Add friend. Once you're friends, you can message each other directly.</p></div>`;
   const incoming = fs.filter(f => f.to === ME.username && f.status === 'pending');
   const sent = fs.filter(f => f.from === ME.username && f.status === 'pending');
   const friends = fs.filter(f => f.status === 'accepted');
   const row = (nm, u, acts) => `<div class="f-row"><span class="chatav">${avHTML(nm, '')}${isOnline(u) ? '<i class="ondot"></i>' : ''}</span><span class="fr-mid"><button type="button" class="linkbtn" data-prof="${esc(u)}">${esc(nm)}</button><small class="muted">@${esc(u)}${isOnline(u) ? ' · Online' : ''}</small></span><span class="fr-acts">${acts}</span></div>`;
-  return `<div class="panel"><h3>Friends <a class="btn sm" href="#friends" style="float:right">See all</a></h3>`
+  return `<div class="panel"><div class="panel-h"><h3>Friends</h3><a class="btn sm" href="#friends">See all</a></div>`
     + incoming.map(f => row(f.fromName, f.from, `<button class="btn sm primary" type="button" data-faccept="${esc(f.from)}">Accept</button> <button class="btn sm" type="button" data-fdecline="${esc(f.from)}">Decline</button>`)).join('')
     + sent.map(f => row(f.toName, f.to, `<span class="hint">Request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(f.to)}">Cancel</button>`)).join('')
     + friends.map(f => { const o = f.members.find(u => u !== ME.username), nm = o === f.from ? f.fromName : f.toName; return row(nm, o, `<button class="btn sm" type="button" data-dm="${esc(o)}" data-dmname="${esc(nm)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(o)}">Remove</button>`); }).join('')
@@ -1332,17 +1388,16 @@ function openDM(other, name){
   if(!ME || other === ME.username) return;
   if(CHAT.oid) closeChat(true, true);
   closeDM(true);
-  if(!$('#dm-pane')){ location.hash = '#chats'; setTimeout(() => { if($('#dm-pane')) openDM(other, name); }, 90); return; }
   const pairId = pairIdOf(ME.username, other);
   DM = {pairId, other, name: name || nameOfUser(other), unsub:null};
-  const wrap = $('#dmWrap'); if(wrap) wrap.classList.add('has-open');
-  const pane = $('#dm-pane');
-  pane.innerHTML = `<div class="dm-win">
-    <div class="chat-h dm-h"><button class="icon-btn dm-back" type="button" data-dm-close aria-label="Back to conversations">${ico('arrow-left')}</button><span class="chatav">${avHTML(DM.name, '')}${isOnline(other) ? '<i class="ondot"></i>' : ''}</span><div><b>${esc(DM.name)}</b><small>@${esc(other)}${isOnline(other) ? ' · Online now' : ''}</small></div><button class="icon-btn" type="button" data-prof="${esc(other)}" aria-label="View profile">${ico('user')}</button></div>
-    <div class="chat-list" id="dm-list"><p class="chat-empty">Say hello to ${esc(DM.name.split(' ')[0])}.</p></div>
+  const el = $('#chat'); if(!el) return; showOv(el);
+  const first = esc(DM.name.split(' ')[0]);
+  el.innerHTML = `<div class="chat-back" data-dm-close></div>
+  <section class="chat dm-chat" role="dialog" aria-label="Chat with ${esc(DM.name)}">
+    <div class="chat-h">${avHTML(DM.name, '')}<div><b>${esc(DM.name)}</b><small>@${esc(other)}${isOnline(other) ? ' · Online now' : ''}</small></div><button class="icon-btn" type="button" data-prof="${esc(other)}" aria-label="View profile">${ico('user')}</button><button class="icon-btn" type="button" data-dm-close aria-label="Close chat">${ico('x')}</button></div>
+    <div class="chat-list" id="dm-list"><p class="chat-empty">Say hello to ${first}.</p></div>
     <form class="chat-in" id="dm-form" autocomplete="off"><input id="dm-text" placeholder="Message" aria-label="Message" maxlength="2000"><button class="icon-btn send" type="submit" aria-label="Send message">${ico('send')}</button></form>
-  </div>`;
-  const back = pane.querySelector('[data-dm-close]'); if(back) back.onclick = () => closeDM();
+  </section>`;
   $('#dm-form').onsubmit = async e => { e.preventDefault(); const v = $('#dm-text').value.trim(); if(!v) return; $('#dm-text').value = ''; try{ await dmSend(other, DM.name, v); }catch(_){ toast('Could not send. Try again.'); } };
   DM.unsub = dmWatch(pairId, ms => { renderDMs(ms); dmReceipts(pairId, ms, true); });
   dmMarkRead(pairId);
@@ -1361,35 +1416,36 @@ function renderDMs(ms){
 }
 function closeDM(silent){
   if(DM.unsub){ try{ DM.unsub(); }catch(_){} DM.unsub = null; }
-  const wrap = $('#dmWrap'); if(wrap) wrap.classList.remove('has-open');
-  const pane = $('#dm-pane'); if(pane) pane.innerHTML = dmEmptyHTML();
-  DM.pairId = null;
+  const had = !!DM.pairId; DM.pairId = null;
+  const el = $('#chat'); if(had && el && !CHAT.oid){ if(!silent && !el.hidden) hideOv(el); else { el._tok = (el._tok || 0) + 1; el.classList.remove('closing'); el.hidden = true; el.innerHTML = ''; } }
 }
 function dmEmptyHTML(){ return `<div class="dm-empty">${ico('message-circle')}<b>Select a conversation</b><span>Choose a friend to start messaging.</span></div>`; }
 function viewProfile(){
   const uid = (pathSegs()[1] || PROF_USER || '').toLowerCase();
   if(!uid) return pageHead('Profile', 'Who are you looking for?', '') + `<div class="panel"><p class="hint">Open a profile from a post, an order, or your friends list.</p></div>`;
   if(!ME) return pageHead('Profile', 'Log in to view profiles', '') + `<div class="panel"><p class="hint">Profiles are visible to students with an account. Log in to see ratings, reviews and posts.</p><div class="cta-row"><a class="btn primary" href="#login">Log in</a><a class="btn" href="#signup">Sign up</a></div></div>`;
-  if(uid === ME.username) return `<div class="panel"><h3>${esc(ME.name)}</h3><p class="hint">@${esc(ME.username)} · this is you. Manage your details in account settings.</p><div class="cta-row"><a class="btn sm" href="#account">Edit profile</a></div></div>` + friendsPanelHTML();
+  if(uid === ME.username){ setTimeout(() => { location.hash = '#account'; }, 0); return pageHead('Profile', 'Opening your profile…', ''); }
   const st = statsOf(uid), fs = myFriendships().find(f => f.members.includes(uid));
-  const name = (st && st.name) || (fs ? (fs.from === uid ? fs.fromName : fs.toName) : nameOfUser(uid));
+  const name = (pf && pf.name) || (st && st.name) || (fs ? (fs.from === uid ? fs.fromName : fs.toName) : nameOfUser(uid));
+  ensureProfile(uid);
+  const pf = (S.profiles || {})[uid] || null;
   const oRun = S.orders.find(o => o.runner && o.runner.uid === uid), oCust = S.orders.find(o => o.uid === uid);
-  const av = (oRun && oRun.runner.av) || (oCust && oCust.av) || '';
+  const av = (pf && pf.avatar) || (oRun && oRun.runner.av) || (oCust && oCust.av) || '';
   const pres = presenceOf(uid), isRunner = !!oRun || (pres ? (pres.role === 'runner' || pres.mode === 'runner') : false);
   const rating = isRunner ? ratingOf(uid) : custRatingOf(uid);
   const done = doneCountOf(uid);
   const posts = S.posts.filter(p => p.uid === uid).slice(0, 5);
   const state = friendState(uid);
   const blocked = (ME.blocks || []).includes(uid);
-  const bio = ((S.users.find(u => u.username === uid) || {}).bio) || '';
+  const bio = (pf && pf.bio) || ((S.users.find(u => u.username === uid) || {}).bio) || '';
   const blockBtn = blocked ? `<button class="btn sm" type="button" data-unblock="${esc(uid)}">Unblock</button>` : `<button class="btn sm" type="button" data-fblock="${esc(uid)}">${ico('ban')}Block</button>`;
   const acts = blocked ? `<span class="hint">You blocked this user. They are hidden from your board, search and chats.</span> ${blockBtn}`
     : state === 'friends' ? `<button class="btn primary sm" type="button" data-dm="${esc(uid)}" data-dmname="${esc(name)}">${ico('message-circle')}Message</button> <button class="btn sm" type="button" data-funfriend="${esc(uid)}">${ico('user-minus')}Remove friend</button> ${blockBtn}`
     : state === 'sent' ? `<span class="hint">Friend request sent</span> <button class="btn sm" type="button" data-fcancel="${esc(uid)}">Cancel</button> ${blockBtn}`
     : state === 'received' ? `<button class="btn primary sm" type="button" data-faccept="${esc(uid)}">Accept friend</button> <button class="btn sm" type="button" data-fdecline="${esc(uid)}">Decline</button> ${blockBtn}`
     : `<button class="btn primary sm" type="button" data-fadd="${esc(uid)}">${ico('user-check')}Add friend</button> ${blockBtn}`;
-  return `<div class="prof-hero panel">${avHTML(name, av, 'lg')}<div><h2 style="margin:0">${esc(name)}</h2><p class="muted">@${esc(uid)}${pres && isOnline(uid) ? ' <span class="on-dot"></span>Online now' : ''}</p>${bio ? `<p style="margin-top:4px">${esc(bio)}</p>` : ''}
-    <div class="meta" style="margin-top:6px"><span class="badge ${isRunner ? 'b-taken' : 'b-open'}">${isRunner ? 'Courier' : 'Customer'}</span>${oRun && oRun.runner.verified ? `<span class="vchip">${ico('user-check')}Verified student</span>` : ''}${isRunner && badgeOf(done) ? `<span class="cbadge">${badgeOf(done)}</span>` : ''}</div></div></div>
+  return pageHead('Profile', 'Student profile', '') + `<div class="prof-hero panel">${avHTML(name, av, 'lg')}<div class="prof-info"><h2>${esc(name)}</h2><p class="muted">@${esc(uid)}${pres && isOnline(uid) ? ' <span class="on-dot"></span>Online now' : ''}</p>${bio ? `<p class="prof-bio">${esc(bio)}</p>` : ''}
+    <div class="meta"><span class="badge ${isRunner ? 'b-taken' : 'b-open'}">${isRunner ? 'Courier' : 'Customer'}</span>${oRun && oRun.runner.verified ? `<span class="vchip">${ico('user-check')}Verified student</span>` : ''}${isRunner && badgeOf(done) ? `<span class="cbadge">${badgeOf(done)}</span>` : ''}</div></div></div>
   <div class="panel">
     <div class="price-row"><span>${isRunner ? 'Courier rating' : 'Customer rating'}</span><b>${rating.n ? ico('star', 'fill') + ' ' + rating.avg.toFixed(1) + ' (' + rating.n + ' reviews)' : 'No ratings yet'}</b></div>
     ${isRunner ? `<div class="price-row"><span>Deliveries completed</span><b>${done}</b></div>` : ''}
@@ -1429,6 +1485,7 @@ function viewFriends(){
     S.users.forEach(u => { if(u.username && u.username !== ME.username) cand.set(u.username, u.name || u.username); });
     Object.keys(S.presence || {}).forEach(u => { if(u !== ME.username && !cand.has(u)) cand.set(u, nameOfUser(u)); });
     fs.forEach(f => f.members.forEach(u => { if(u !== ME.username && !cand.has(u)) cand.set(u, u === f.from ? f.fromName : f.toName); }));
+    if(FR_REMOTE.q === q) FR_REMOTE.results.forEach(r => { if(r.u !== ME.username && !cand.has(r.u)) cand.set(r.u, r.nm); });
     results = [...cand.entries()].filter(([u, nm]) => !blocked.has(u) && (`${nm} ${u}`).toLowerCase().includes(q)).slice(0, 20).map(([u, nm]) => ({u, nm}));
   }
   return pageHead('Friends', 'Your friends', 'Find people, accept requests and message friends.') + `
@@ -1437,22 +1494,59 @@ function viewFriends(){
   ${incoming.length ? `<div class="panel"><h3>Requests (${incoming.length})</h3>${incoming.map(f => frRowHTML(f.from, f.fromName, friendActsHTML(f.from, f.fromName))).join('')}</div>` : ''}
   <div class="panel"><h3>Friends (${friends.length})</h3>${friends.length ? friends.map(({u, nm}) => frRowHTML(u, nm, friendActsHTML(u, nm))).join('') : '<p class="hint">No friends yet. Search above, or open someone\'s profile and tap Add friend.</p>'}</div>`;
 }
+let FR_REMOTE = {q:'', results:[]}, frTimer = 0;
 function bindFriends(){
   const inp = $('#fr-q'); if(!inp) return;
-  inp.addEventListener('input', () => { FRQ = inp.value; const pos = inp.selectionStart; render(); const n = $('#fr-q'); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(_){} } });
+  const rerender = () => { const n = $('#fr-q'); const pos = n ? n.selectionStart : 0; render(); const m = $('#fr-q'); if(m){ m.focus(); try{ m.setSelectionRange(pos, pos); }catch(_){} } };
+  inp.addEventListener('input', () => {
+    FRQ = inp.value; rerender();
+    const q = FRQ.trim().toLowerCase(); clearTimeout(frTimer);
+    if(q.length < 2 || !db) return;
+    frTimer = setTimeout(async () => {
+      try{ const results = await searchProfiles(q); FR_REMOTE = {q, results}; if(FRQ.trim().toLowerCase() === q) rerender(); }catch(_){}
+    }, 350);
+  });
 }
-function bindChats(){ if(DM.pairId) openDM(DM.other, DM.name); }
+function bindChats(){}
+let CHATTAB = '';
+function chatData(){
+  const list = sorted().filter(canChat), blocked = new Set(ME.blocks || []);
+  const frs = myFriendships(), accepted = frs.filter(f => f.status === 'accepted' && !blocked.has(f.members.find(u => u !== ME.username)));
+  const incomingN = frs.filter(f => f.to === ME.username && f.status === 'pending').length;
+  const ths = dmThreads();
+  const orderUnread = list.filter(o => unread(o.id)).length;
+  const friendUnread = accepted.filter(f => dmUnread(ths[pairIdOf(ME.username, f.members.find(u => u !== ME.username))])).length + incomingN;
+  const tab = CHATTAB || ((list.length || !accepted.length) ? 'orders' : 'friends');
+  return {list, accepted, incomingN, orderUnread, friendUnread, tab};
+}
+function chatTabsHTML(d){
+  return `<div class="chat-tabs" role="tablist" aria-label="Conversation type"><button type="button" role="tab" id="ctab-orders" data-ctab="orders" aria-selected="${d.tab === 'orders'}" tabindex="${d.tab === 'orders' ? 0 : -1}">${ico('package')}Order chats${d.orderUnread ? `<span class="count">${d.orderUnread}</span>` : ''}</button><button type="button" role="tab" id="ctab-friends" data-ctab="friends" aria-selected="${d.tab === 'friends'}" tabindex="${d.tab === 'friends' ? 0 : -1}">${ico('users')}Friends${d.friendUnread ? `<span class="count">${d.friendUnread}</span>` : ''}</button></div>`;
+}
+function chatBodyHTML(d){
+  if(d.tab === 'orders'){
+    if(!d.list.length) return `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No order chats yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Open the board</a></div></div>`;
+    const rows = d.list.map(o => {
+      const mine = o.uid === ME.username, peer = mine ? o.runner.name : o.name, peerUid = mine ? o.runner.uid : o.uid, peerAv = mine ? o.runner.av : o.av, lm = (S.lastMsg && S.lastMsg[o.id]) || {};
+      const live = o.status === 'taken' || o.status === 'bought';
+      return `<button type="button" class="chatrow" data-chat="${esc(o.id)}"><span class="chatav">${avHTML(peer, peerAv)}${isOnline(peerUid) ? '<i class="ondot"></i>' : ''}</span><span class="chatmid"><span class="chatname">${esc(peer)}<small class="chatrole">${mine ? 'Your courier' : 'Your customer'}</small></span><span class="chatprev">${esc(o.item)} · ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span></span><span class="chatmeta"><time>${chatTime(lm.at)}</time>${unread(o.id) ? '<span class="unreaddot"></span>' : live ? '<span class="chatlive">Active</span>' : ''}</span></button>`;
+    }).join('');
+    d.list.forEach(o => patchDelivered(o.id));
+    return `<p class="hint chat-explain">Each order has its own chat with the courier or customer. Tap one to open it.</p><div class="chatlist">${rows}</div>`;
+  }
+  return `<div class="chat-friendbar"><p class="hint">Message students you have added as friends.</p><a class="btn sm" href="#friends">${ico('user-plus')}Find friends${d.incomingN ? ` <span class="count">${d.incomingN}</span>` : ''}</a></div>`
+    + (d.accepted.length ? `<div class="chatlist">${dmListHTML()}</div>`
+      : `<div class="empty"><span class="empty-ic">${ico('users')}</span><h3>No friends to message yet</h3><p>Open someone's profile and tap Add friend. Once they accept, you can message each other here.</p><div class="cta-row"><a class="btn primary" href="#friends">Find friends</a></div></div>`);
+}
 function viewChats(){
-  const list = sorted().filter(canChat);
-  const rows = list.map(o => {
-    const mine = o.uid === ME.username, peer = mine ? o.runner.name : o.name, peerUid = mine ? o.runner.uid : o.uid, peerAv = mine ? o.runner.av : o.av, lm = (S.lastMsg && S.lastMsg[o.id]) || {};
-    return `<button type="button" class="chatrow" data-chat="${esc(o.id)}"><span class="chatav">${avHTML(peer, peerAv)}${isOnline(peerUid) ? '<i class="ondot"></i>' : ''}</span><span class="chatmid"><span class="chatname">${esc(peer)}</span><span class="chatprev">${esc(o.item)} · ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span></span><span class="chatmeta"><time>${chatTime(lm.at)}</time>${unread(o.id) ? '<span class="unreaddot"></span>' : ''}</span></button>`;
-  }).join('');
-  const body = list.length ? `<h2 class="chath">Order chats</h2><div class="chatlist">${rows}</div>`
-    : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>No conversations yet</h3><p>A chat opens as soon as a courier accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request a task</a><a class="btn" href="#board">Open the board</a></div></div>`;
-  list.forEach(o => patchDelivered(o.id));
-  const incomingN = myFriendships().filter(f => f.to === ME.username && f.status === 'pending').length;
-  return pageHead('Chats', 'Your conversations', 'Message your courier or customer, and send voice notes and photos.') + `<div class="cta-row" style="margin-bottom:14px"><a class="btn sm" href="#friends">${ico('users')}Friends${incomingN ? ` <span class="count">${incomingN}</span>` : ''}</a></div>` + `<div class="dm-wrap" id="dmWrap"><div class="dm-side"><h2 class="chath">Messages</h2><div class="chatlist">${dmListHTML()}</div></div><div class="dm-pane" id="dm-pane">${DM.pairId ? '' : dmEmptyHTML()}</div></div>` + body;
+  const d = chatData();
+  return pageHead('Chats', 'Your conversations', 'Chat about an order, or message your friends.') + chatTabsHTML(d) + `<div id="chat-body" role="tabpanel" aria-labelledby="ctab-${d.tab}">${chatBodyHTML(d)}</div>`;
+}
+function setChatTab(k){
+  if(CHATTAB === k && $('#chat-body')) return;
+  CHATTAB = k; const d = chatData(), body = $('#chat-body'); if(!body) return render();
+  document.querySelectorAll('[data-ctab]').forEach(b => { const on = b.dataset.ctab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  body.setAttribute('aria-labelledby', 'ctab-' + k); body.innerHTML = chatBodyHTML(d);
+  body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
 }
 function viewDash(){ return MODE() === 'runner' ? viewDashRunner() : viewDashReq(); }
 function viewDashRunner(){
@@ -1492,7 +1586,7 @@ function postCard(p){
 }
 function viewFeed(){
   const list = [...S.posts].sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
-  const body = !S.ready ? '<div class="empty">' + ico('loader-circle','spin') + '<p>Loading…</p></div>' : list.length ? `<div class="posts">${list.map(postCard).join('')}</div>` : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>Nothing here yet</h3><p>Be the first to post or ask a question.</p></div>`;
+  const body = !S.ready ? '<div class="skel-list" role="status" aria-label="Loading">' + '<div class="skel-card"><i class="skel sk-av"></i><span><i class="skel sk-l1"></i><i class="skel sk-l2"></i></span></div>'.repeat(3) + '</div>' : list.length ? `<div class="posts">${list.map(postCard).join('')}</div>` : `<div class="empty"><span class="empty-ic">${ico('message-circle')}</span><h3>Nothing here yet</h3><p>Be the first to post or ask a question.</p></div>`;
   return pageHead('Home', 'What’s happening on campus', 'Share something or ask a question. Students and couriers can reply.') + `<div class="feed">
     <form class="panel composer" id="postForm" data-keep novalidate>
       <div class="seg" role="group" aria-label="Type of post"><button type="button" data-kind="post" aria-pressed="${POSTKIND === 'post'}">Post</button><button type="button" data-kind="question" aria-pressed="${POSTKIND === 'question'}">Question</button></div>
@@ -1539,13 +1633,16 @@ function viewEarnings(){
   const days = {}; mine.forEach(o => { const k = new Date(at(o)).toDateString(); (days[k] ||= {d:at(o), n:0, e:0, w:0}); days[k].n++; days[k].e += earn(o); if(cutFor(o) && !S.settled[o.id]) days[k].w += cutFor(o); });
   const fd = ts => new Date(ts).toLocaleDateString('en-NG', {weekday:'short', day:'numeric', month:'short'});
   const dayRows = Object.values(days).slice(0, 30).map(x => `<tr><td>${fd(x.d)}</td><td class="n">${x.n}</td><td class="n">${naira(x.e)}</td><td class="n">${x.w ? naira(x.w) : '—'}</td></tr>`).join('');
-  const rows = mine.slice(0, 50).map(o => `<tr><td>${fd(at(o))}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(earn(o))}</td><td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : S.settled[o.id] ? '<span class="badge b-done">Settled</span>' : '<span class="badge b-open">Owed ' + naira(cutFor(o)) + '</span>'}</td></tr>`).join('');
+  const sets = {}; mine.filter(o => cutFor(o) && S.settled[o.id]).forEach(o => { const k = new Date(S.settled[o.id]).toDateString(); (sets[k] ||= {d:S.settled[o.id], n:0, a:0}); sets[k].n++; sets[k].a += cutFor(o); });
+  const setRows = Object.values(sets).sort((a, b) => b.d - a.d).slice(0, 30).map(x => `<tr><td>${fd(x.d)}</td><td class="n">${x.n}</td><td class="n">${naira(x.a)}</td></tr>`).join('');
+  const rows = mine.slice(0, 50).map(o => `<tr><td>${fd(at(o))}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(earn(o))}</td><td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : S.settled[o.id] ? '<span class="badge b-done">Settled ' + fd(S.settled[o.id]) + '</span>' : '<span class="badge b-open">Owed ' + naira(cutFor(o)) + '</span>'}</td></tr>`).join('');
   return pageHead('Courier', 'Earnings and settlement', 'What you earned, what you owe NileDash and what is already settled.') + settleNote() + `
     <div class="stats"><div class="stat"><b>${naira(sum(today))}</b><span>Today (${today.length})</span></div><div class="stat"><b>${naira(sum(wk))}</b><span>Last 7 days (${wk.length})</span></div><div class="stat"><b>${naira(sum(mo))}</b><span>Last 30 days (${mo.length})</span></div><div class="stat"><b>${naira(sum(mine))}</b><span>All time (${mine.length})</span></div></div>
     <div class="panel" style="margin-bottom:18px"><h3>Settlement</h3>
       <div class="price-row"><span>You owe NileDash</span><b>${naira(owed)}</b></div><div class="price-row"><span>Already settled</span><b>${naira(settled)}</b></div>
       <p class="hint">NileDash keeps ${CUT * 100}% of each delivery fee. Settle within ${SETTLE_DAYS} days of delivery. Send your transfer proof through the support form on the Help page and an admin marks the orders as settled here.</p>
       ${ow.length ? `<div class="cta-row"><button class="btn primary" type="button" data-sup-settle>${ico('message-circle')}Message NileDash</button><button class="btn" type="button" data-copy-settle>${ico('copy')}Copy summary</button></div>` : '<p class="hint"><b>Nothing to settle right now.</b></p>'}</div>
+    ${setRows ? `<section class="admin-sec"><h2>Settlement history</h2><div class="tbl"><table style="min-width:340px"><thead><tr><th>Settled on</th><th class="n">Deliveries</th><th class="n">Amount paid to NileDash</th></tr></thead><tbody>${setRows}</tbody></table></div></section>` : ''}
     ${mine.length ? `<section class="admin-sec"><h2>By day</h2><div class="tbl"><table style="min-width:380px"><thead><tr><th>Day</th><th class="n">Deliveries</th><th class="n">You earned</th><th class="n">Still owed</th></tr></thead><tbody>${dayRows}</tbody></table></div></section>
     <section class="admin-sec"><h2>Deliveries</h2><div class="tbl"><table style="min-width:460px"><thead><tr><th>Date</th><th>Route</th><th class="n">You earned</th><th>Settlement</th></tr></thead><tbody>${rows}</tbody></table></div></section>` : `<div class="empty"><span class="empty-ic">${ico('banknote')}</span><h3>No earnings yet</h3><p>Deliver a task and it shows up here.</p><div class="cta-row"><a class="btn primary" href="#board">Browse tasks</a></div></div>`}`;
 }
@@ -1666,8 +1763,8 @@ const bumpCls = (k, v) => { const c = BUMP[k] !== undefined && BUMP[k] !== v; BU
 function updateTabbar(){
   const r = route(), cur = ['login','signup','account'].includes(r) ? 'account' : r === 'feed' ? 'home' : r === 'dashboard' ? '' : r, n = openForRunners().length, m = MODE();
   const items = !ME ? [['home','#home','Home'],['help','#help','Help'],['account','#login','Log in']]
-    : m === 'runner' ? [['home','#feed','Home'],['board','#board','Board'],['jobs','#jobs','Tasks'],['chats','#chats','Chats'],['account','#account','Account']]
-    : [['home','#feed','Home'],['orders','#orders','Orders'],['order','#order','Request'],['chats','#chats','Chats'],['account','#account','Account']];
+    : m === 'runner' ? [['home','#feed','Home'],['board','#board','Board'],['jobs','#jobs','Tasks'],['chats','#chats','Chats'],['account','#account','Profile']]
+    : [['home','#feed','Home'],['orders','#orders','Orders'],['order','#order','Request'],['chats','#chats','Chats'],['account','#account','Profile']];
   const el = $('#tabbar'), mk = fx => items.map(([k,hh,l]) => { const on = cur === k, uc = unreadCount(); return `<a href="${hh}" ${on ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti${fx && on && TABP !== cur ? ' pop' : ''}">${TI[k] || TI.board}${k === 'board' && n ? `<em class="${fx ? bumpCls('tb', n) : ''}">${n}</em>` : ''}${k === 'chats' && uc ? `<em class="${fx ? bumpCls('tc', uc) : ''}">${uc}</em>` : ''}</span>${l}</a>`; }).join('');
   const sig = mk(false); if(el._sig === sig) return; el._sig = sig; el.style.setProperty('--n', items.length); el.innerHTML = mk(true); TABP = cur;
 }
@@ -1708,11 +1805,12 @@ function render(){
   if(location.hash === '#history'){ location.replace('#orders'); return; }
   const r = route(), app = $('#app');
   if(PROTECTED.includes(r)){
-    if(!S.authReady){ app.innerHTML = '<div class="empty" style="margin-top:48px">' + ico('loader-circle','spin') + '<p>Loading…</p></div>'; return; }
+    if(!S.authReady){ app.innerHTML = '<div style="margin-top:32px">' + '<div class="skel-list" role="status" aria-label="Loading">' + '<div class="skel-card"><i class="skel sk-av"></i><span><i class="skel sk-l1"></i><i class="skel sk-l2"></i></span></div>'.repeat(3) + '</div>' + '</div>'; return; }
     if(!ME){ const hh = location.hash.slice(1), hv = hh.split('/')[0]; if(hh && (SECTIONS.includes(hh) || (views[hv] && !PROTECTED.includes(hv)))) return; S.next = r; location.hash = '#login'; return; }
   }
   if((r === 'login' || r === 'signup' || r === 'home') && ME){ if(location.hash === '#home' || location.hash === '' ){ location.replace('#feed'); return; } if(r !== 'home'){ location.hash = '#feed'; return; } }
   if(ME && ROLE_OF[r] && MODE() !== ROLE_OF[r]){ lsSet(modeKey(), ROLE_OF[r]); renderAuth(); }
+  if(DM.pairId && r !== 'chats') closeDM(true);
   renderNav();
   $('#logoLink').href = ME ? '#feed' : '#home';
   markNav();
@@ -1774,7 +1872,18 @@ setInterval(() => { notify(); nudgeUrgent(); }, 30000);
 render();
 renderAuth();
 $('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) logout(); });
-document.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if(b && ME) setMode(b.dataset.mode); });
+function setAcctTab(k, focus){
+  if(!ACCT_TABS.some(t => t[0] === k)) return; ACCTTAB = k;
+  const body = $('#acct-body'); if(body) body.dataset.tab = k;
+  document.querySelectorAll('[data-atab]').forEach(b => { const on = b.dataset.atab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if(on && focus) b.focus(); });
+}
+document.addEventListener('click', e => { const at = e.target.closest('[data-atab]'); if(at){ setAcctTab(at.dataset.atab); } });
+document.addEventListener('keydown', e => {
+  const t = e.target.closest && e.target.closest('[role=tab]'); if(!t || !['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
+  const grp = [...t.parentElement.querySelectorAll('[role=tab]')], i = grp.indexOf(t); let n = e.key === 'Home' ? 0 : e.key === 'End' ? grp.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + grp.length) % grp.length;
+  e.preventDefault(); grp[n].click(); grp[n].focus();
+});
+document.addEventListener('click', e => { const ct = e.target.closest('[data-ctab]'); if(ct && ME){ setChatTab(ct.dataset.ctab); return; } const b = e.target.closest('[data-mode]'); if(b && ME) setMode(b.dataset.mode); });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-prof],[data-fadd],[data-faccept],[data-fdecline],[data-fcancel],[data-funfriend],[data-dm],[data-like],[data-fblock],[data-unblock]');
   if(!t || !ME) return;
