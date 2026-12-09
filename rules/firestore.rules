@@ -3,6 +3,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    /* ---------------- helpers ---------------- */
     function signedIn() {
       return request.auth != null;
     }
@@ -17,95 +18,71 @@ service cloud.firestore {
     function isSelf(userId) {
       return signedIn() && uname() == userId;
     }
-    function orderOf(oid) {
-      return get(/databases/$(database)/documents/orders/$(oid)).data;
-    }
-    function isParticipant(oid) {
-      let o = orderOf(oid);
-      return signedIn() && (o.uid == uname()
-        || (o.get('runner', null) != null && o.runner.uid == uname())
-        || isAdmin());
-    }
-    
-    function isOwner() {
-      return resource.data.uid == uname();
-    }
-    function isRunner() {
-      return resource.data.get('runner', null) != null && resource.data.runner.uid == uname();
-    }
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
     function settings() {
       return get(/databases/$(database)/documents/settings/main).data;
     }
-    function promoSettings() {
-      return get(/databases/$(database)/documents/settings/promo).data;
+
+    // A space is a project or a study circle; both carry members [{uid, name}].
+    function spaceOf(oid) {
+      return exists(/databases/$(database)/documents/projects/$(oid))
+        ? get(/databases/$(database)/documents/projects/$(oid)).data
+        : get(/databases/$(database)/documents/circles/$(oid)).data;
     }
-    function ratedOrder(oid, uid, stars) {
-      let o = get(/databases/$(database)/documents/orders/$(oid)).data;
-      return o.get('runner', {}).get('uid', '') == uid
-        && o.get('review', {}).get('by', '') == uname()
-        && o.get('review', {}).get('stars', 0) == stars;
+    function memberUids(members) {
+      return members.map(function (m) { return m.uid; });
     }
-    function ratedCustomerOrder(oid, uid, stars) {
-      let o = get(/databases/$(database)/documents/orders/$(oid)).data;
-      return o.get('uid', '') == uid
-        && o.get('custReview', {}).get('by', '') == uname()
-        && o.get('custReview', {}).get('stars', 0) == stars;
+    function isMember(oid) {
+      return signedIn() && uname() in memberUids(spaceOf(oid).members);
     }
-    
-    function validPromo() {
-      let codes = promoSettings().get('promoCodes', {});
-      let code = request.resource.data.promoCode;
-      return code in codes
-        && codes[code].get('active', true) != false
-        && (codes[code].get('expiresAt', 0) == 0
-            || request.resource.data.createdAt <= codes[code].expiresAt)
-        && request.resource.data.promoDiscount >= 0
-        && request.resource.data.promoDiscount <= request.resource.data.fee
-        && request.resource.data.promoDiscount
-             <= math.floor(request.resource.data.fee * codes[code].pct / 100) + 1;
+    function isSpaceOwner(oid) {
+      return signedIn() && spaceOf(oid).owner == uname();
+    }
+    function projectOf(id) {
+      return get(/databases/$(database)/documents/projects/$(id)).data;
     }
 
+    /* ---------------- people ---------------- */
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdmin();
-      
       allow list: if isAdmin()
         || (signedIn() && resource.data.get('referredBy', '') == uname());
-      
+
       allow create: if isSelf(userId)
         && request.resource.data.role in ['member', 'runner', 'requester']
-        && !('suspended' in request.resource.data)
-        && !('femaleStatus' in request.resource.data)
-        && !('vstatus' in request.resource.data);
-      
+        && !('suspended' in request.resource.data);
+
       allow update: if isAdmin() || (isSelf(userId)
         && request.resource.data.role == resource.data.role
         && request.resource.data.get('suspended', false) == resource.data.get('suspended', false)
         && request.resource.data.get('referredBy', '') == resource.data.get('referredBy', '')
-        && (resource.data.get('gender', '') == '' || request.resource.data.gender == resource.data.gender)
-        && request.resource.data.get('femaleStatus', '') == resource.data.get('femaleStatus', '')
-        && (request.resource.data.get('vstatus', '') == resource.data.get('vstatus', '')
-            || (request.resource.data.vstatus == 'pending' && resource.data.get('vstatus', '') in ['', 'rejected']))
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['matric', 'idPhoto'])
-        && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000)
-        && (!('avatar' in request.resource.data) || request.resource.data.avatar.size() <= 60000));
-      
+        && (!('avatar' in request.resource.data) || request.resource.data.avatar.size() <= 60000)
+        && (!('bio' in request.resource.data) || request.resource.data.bio.size() <= 160)
+        && (!('skills' in request.resource.data)
+            || (request.resource.data.skills is list && request.resource.data.skills.size() <= 12))
+        && (!('interests' in request.resource.data)
+            || (request.resource.data.interests is list && request.resource.data.interests.size() <= 12))
+        && (!('blocks' in request.resource.data)
+            || (request.resource.data.blocks is list && request.resource.data.blocks.size() <= 200)));
+
       allow delete: if isAdmin() || isSelf(userId);
     }
 
     // Public part of a profile: what other signed-in users may see.
-    // Phone, matric, bank details and ID photo stay in users/ and private/.
+    // Phone number stays in users/ and is never listed.
     match /profiles/{userId} {
       allow get: if signedIn();
       allow list: if signedIn() && request.query.limit <= 25;
       allow create, update: if isSelf(userId)
-        && request.resource.data.keys().hasOnly(['name', 'nameLower', 'bio', 'avatar', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'nameLower', 'bio', 'avatar', 'skills', 'interests', 'updatedAt'])
         && request.resource.data.name is string && request.resource.data.name.size() <= 80
         && request.resource.data.get('nameLower', '') is string && request.resource.data.get('nameLower', '').size() <= 80
         && request.resource.data.get('bio', '') is string && request.resource.data.get('bio', '').size() <= 160
-        && request.resource.data.get('avatar', '') is string && request.resource.data.get('avatar', '').size() <= 60000;
+        && request.resource.data.get('avatar', '') is string && request.resource.data.get('avatar', '').size() <= 60000
+        && request.resource.data.get('skills', []) is list && request.resource.data.get('skills', []).size() <= 12
+        && request.resource.data.get('interests', []) is list && request.resource.data.get('interests', []).size() <= 12;
       allow delete: if isSelf(userId) || isAdmin();
     }
 
@@ -123,11 +100,8 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isSelf(adminId) || isAdmin();
       allow list: if isAdmin();
-      
       // Admins are created by hand in the Firebase console (see ADMIN_SETUP.md).
-      // Existing admins may add more.
-      allow create: if isAdmin();
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
 
     match /settings/{docId} {
@@ -135,329 +109,147 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    match /orders/{orderId} {
-      function validDone() {
-        return request.resource.data.status == 'done'
-          && changed().hasOnly(['status', 'doneAt', 'cut'])
-          && request.resource.data.doneAt is int
-          && request.resource.data.cut is int
-          && request.resource.data.cut >= 0
-          && request.resource.data.cut <= resource.data.fee
-          && ((request.resource.data.cut == 0
-                && (resource.data.get('promoDiscount', 0) > 0
-                    || (exists(/databases/$(database)/documents/settings/main)
-                        && settings().get('promo', false) == true)))
-              || (request.resource.data.cut > 0
-                  && request.resource.data.cut >= resource.data.fee * 0.4 - 1
-                  && request.resource.data.cut <= resource.data.fee * 0.4 + 1));
+    /* ---------------- forge spaces ---------------- */
+    // A project = title, problem, description, category, status,
+    // skills needed, crew roles, milestones and weekly check-ins.
+    match /projects/{id} {
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 100;
+
+      function validCrew(members) {
+        return members is list && members.size() >= 1 && members.size() <= 12
+          && members[0].uid is string
+          && memberUids(members)[0] == request.resource.data.owner;
       }
-      allow get: if signedIn() && (isAdmin() || resource.data.uid == uname() || resource.data.get('runner', {}).get('uid', '') == uname() || resource.data.status == 'open');
-      allow list: if isAdmin() || resource.data.uid == uname() || resource.data.runner.uid == uname() || resource.data.status == 'open';
+      function validTasks(tasks) {
+        return tasks is list && tasks.size() <= 100;
+      }
+      function validShape() {
+        return request.resource.data.id == id
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 4 && request.resource.data.title.size() <= 80
+          && request.resource.data.category is string
+          && request.resource.data.category.size() <= 40
+          && request.resource.data.status in ['idea', 'building', 'showcase', 'shipped']
+          && request.resource.data.owner is string
+          && validCrew(request.resource.data.members)
+          && validTasks(request.resource.data.tasks);
+      }
+
       allow create: if signedIn()
-        && request.resource.data.uid == uname()
+        && request.resource.data.owner == uname()
+        && validShape()
+        && exists(/databases/$(database)/documents/users/$(uname()))
         && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
-        && request.resource.data.status == 'open'
-        && request.resource.data.id is string && request.resource.data.id.size() <= 64
-        && request.resource.data.createdAt is int
-        && request.resource.data.fee is int
-        && request.resource.data.fee >= 1000 && request.resource.data.fee <= 1000000
-        && request.resource.data.item is string && request.resource.data.item.size() >= 1 && request.resource.data.item.size() <= 200
-        && (!('notes' in request.resource.data) || request.resource.data.notes.size() <= 1000)
-        && (!('room' in request.resource.data) || request.resource.data.room.size() <= 50)
-        && (!('av' in request.resource.data) || request.resource.data.av.size() <= 60000)
-        && request.resource.data.keys().hasOnly(['id', 'createdAt', 'status', 'item',
-             'from', 'from2', 'when', 'to', 'room', 'notes', 'inside', 'urgent',
-             'fee', 'uid', 'name', 'av', 'groupMembers', 'promoCode', 'promoDiscount', 'code', 'want', 'wantName'])
-        && (!('groupMembers' in request.resource.data)
-            || request.resource.data.groupMembers.size() <= 20)
-        && (!('promoCode' in request.resource.data) || validPromo())
-        && (!('code' in request.resource.data) || (request.resource.data.code is string && request.resource.data.code.matches('^ND-[A-Z2-9]{3}-[A-Z2-9]{3}$')))
-        && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
-        && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80));
-      allow update: if isAdmin()
-        
-        || (signedIn()
-          && resource.data.status == 'open'
-          && resource.data.uid != uname()
-          && request.resource.data.status == 'taken'
-          && request.resource.data.runner.uid == uname()
-          && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
-          && (resource.data.get('want', '') == '' || request.resource.data.runner.uid == resource.data.want)
-          && !request.resource.data.runner.keys().hasAny(['phone', 'bank', 'account', 'accName', 'pin'])
-          && !('pin' in request.resource.data)
-          && changed().hasOnly(['status', 'takenAt', 'firstTakenAt', 'runner', 'claim', 'etaMins', 'etaAt'])
-          && request.resource.data.etaMins is int
-          && request.resource.data.etaMins >= 1 && request.resource.data.etaMins <= 240
-          && request.resource.data.etaAt is int)
-        
-        // Group join: add exactly yourself (not the owner) to an existing group.
-        || (signedIn()
-          && resource.data.status == 'open'
-          && resource.data.uid != uname()
-          && 'groupMembers' in resource.data
-          && changed().hasOnly(['groupMembers'])
-          && request.resource.data.groupMembers.size() == resource.data.groupMembers.size() + 1
-          && request.resource.data.groupMembers.size() <= 20
-          && request.resource.data.groupMembers.hasAll(resource.data.groupMembers)
-          && uname() in request.resource.data.groupMembers
-          && !(uname() in resource.data.groupMembers))
-        // Group leave: remove exactly yourself.
-        || (signedIn()
-          && resource.data.status == 'open'
-          && 'groupMembers' in resource.data
-          && changed().hasOnly(['groupMembers'])
-          && request.resource.data.groupMembers.size() == resource.data.groupMembers.size() - 1
-          && resource.data.groupMembers.hasAll(request.resource.data.groupMembers)
-          && uname() in resource.data.groupMembers
-          && !(uname() in request.resource.data.groupMembers))
-        
-        || (isOwner()
-          && resource.data.status in ['open', 'taken']
-          && request.resource.data.status == 'cancelled'
-          && changed().hasOnly(['status', 'cancelledAt', 'cancelReason'])
-          && (!('cancelReason' in request.resource.data)
-              || (request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() <= 80)))
-        
-        || (isOwner()
-          && resource.data.status == 'open'
-          && request.resource.data.status == 'open'
-          && changed().hasOnly(['fee', 'bumpedAt', 'bumps'])
-          && request.resource.data.fee >= resource.data.fee
-          && request.resource.data.fee <= 1000000
-          && request.resource.data.get('bumps', 0) == resource.data.get('bumps', 0) + 1
-          && request.resource.data.get('bumps', 0) <= 50)
-        
-        || (isOwner()
-          && resource.data.status == 'open'
-          && request.resource.data.status == 'open'
-          && changed().hasOnly(['item', 'from', 'from2', 'to', 'room', 'notes', 'inside', 'urgent', 'when', 'fee', 'promoDiscount', 'want', 'wantName', 'editedAt'])
-          && request.resource.data.item is string
-          && request.resource.data.item.size() >= 1 && request.resource.data.item.size() <= 200
-          && request.resource.data.notes.size() <= 1000
-          && request.resource.data.room.size() <= 50
-          && request.resource.data.fee is int
-          && request.resource.data.fee >= 1000 && request.resource.data.fee <= 1000000
-          && request.resource.data.get('promoDiscount', 0) >= 0
-          && request.resource.data.get('promoDiscount', 0) <= request.resource.data.fee
-          && (!changed().hasAny(['promoDiscount', 'fee', 'promoCode']) || request.resource.data.get('promoDiscount', 0) == 0 || validPromo())
-          && (!('want' in request.resource.data) || (request.resource.data.want is string && request.resource.data.want.size() <= 64))
-          && (!('wantName' in request.resource.data) || (request.resource.data.wantName is string && request.resource.data.wantName.size() <= 80)))
-        
-        || (resource.data.status == 'taken'
-          && (isOwner() || isRunner())
-          && request.resource.data.status == 'open'
-          && changed().hasOnly(['status', 'runner', 'pin', 'takenAt', 'paid',
-                                'received', 'claim', 'bumpedAt', 'dropLog', 'price'])
-          && !('runner' in request.resource.data)
-          && !('pin' in request.resource.data)
-          && !('price' in request.resource.data)
-          && !('paid' in request.resource.data)
-          && !('received' in request.resource.data)
-          && request.resource.data.get('dropLog', []).size()
-               == resource.data.get('dropLog', []).size() + 1
-          && request.resource.data.get('dropLog', []).size() <= 50
-          && request.resource.data.dropLog[request.resource.data.dropLog.size() - 1].uid
-               == resource.data.runner.uid)
-        
-        || (isRunner()
-          && resource.data.status == 'taken'
-          && request.resource.data.status == 'bought'
-          && changed().hasOnly(['status', 'boughtAt'])
-          && resource.data.get('price', {}).keys().hasAny(['confirmedAt'])
-          && request.resource.data.boughtAt is int
-          && request.resource.data.boughtAt >= request.time.toMillis() - 3600000
-          && request.resource.data.boughtAt <= request.time.toMillis() + 3600000)
-        
-        || (isRunner()
-          && resource.data.status in ['taken', 'bought']
-          && changed().hasOnly(['price'])
-          && request.resource.data.price.by == uname()
-          && request.resource.data.price.amount is int
-          && request.resource.data.price.amount >= 1
-          && request.resource.data.price.amount <= 500000
-          && !('confirmedAt' in request.resource.data.price)
-          && !resource.data.get('price', {}).keys().hasAny(['confirmedAt']))
-        
-        || (isOwner()
-          && changed().hasOnly(['price'])
-          && request.resource.data.price.amount == resource.data.price.amount
-          && request.resource.data.price.msgId == resource.data.price.msgId
-          && request.resource.data.price.by == resource.data.price.by
-          && 'confirmedAt' in request.resource.data.price)
-        
-        || (isOwner()
-          && resource.data.status in ['taken', 'bought']
-          && changed().hasOnly(['paid'])
-          && request.resource.data.paid.at is int
-          && (!('receipt' in request.resource.data.paid)
-              || request.resource.data.paid.receipt.size() <= 60000))
-        
-        || (isRunner()
-          && resource.data.status in ['taken', 'bought']
-          && changed().hasOnly(['received']))
-        
-        || (isRunner()
-          && resource.data.status in ['taken', 'bought']
-          && changed().hasOnly(['etaMins', 'etaAt'])
-          && request.resource.data.etaMins is int
-          && request.resource.data.etaMins >= 1 && request.resource.data.etaMins <= 240
-          && request.resource.data.etaAt is int)
-        
-        || ((isOwner() || isRunner())
-          && changed().hasOnly(['reports'])
-          && request.resource.data.reports.size() == resource.data.get('reports', []).size() + 1
-          && request.resource.data.reports.size() <= 20
-          && request.resource.data.reports[request.resource.data.reports.size() - 1].by == uname()
-          && request.resource.data.reports[request.resource.data.reports.size() - 1].text.size() <= 1000)
-        
-        || (isRunner()
-          && resource.data.status == 'done'
-          && changed().hasOnly(['custReview'])
-          && !('custReview' in resource.data)
-          && request.resource.data.custReview.stars is int
-          && request.resource.data.custReview.stars >= 1
-          && request.resource.data.custReview.stars <= 5
-          && request.resource.data.custReview.by == uname()
-          && request.resource.data.custReview.text.size() <= 500)
-        
-        || (isOwner()
-          && resource.data.status == 'done'
-          && changed().hasOnly(['review'])
-          && !('review' in resource.data)
-          && request.resource.data.review.stars is int
-          && request.resource.data.review.stars >= 1
-          && request.resource.data.review.stars <= 5
-          && request.resource.data.review.by == uname()
-          && request.resource.data.review.text.size() <= 500)
-        
-        // The customer's "I received it" tap completes the order.
-        || (isOwner()
-          && resource.data.status == 'bought'
-          && validDone())
+        && request.resource.data.get('desc', '').size() <= 2000
+        && request.resource.data.get('problem', '').size() <= 600
+        && request.resource.data.get('skillsNeeded', []).size() <= 12
+        && request.resource.data.get('likes', []).size() == 0
+        && request.resource.data.keys().hasAll(['id', 'title', 'category', 'status', 'owner', 'members', 'tasks', 'createdAt', 'updatedAt']);
 
-        // Fallback so a courier is not stuck if the customer never taps:
-        // allowed only 12 hours after the item was bought.
-        || (isRunner()
-          && resource.data.status == 'bought'
-          && resource.data.get('boughtAt', 0) > 0
-          && request.time.toMillis() >= resource.data.boughtAt + 43200000
-          && validDone())
-
-        // After an order is done, the courier counts it once in their own
-        // stats. The stats write must be in the same batch (see stats rules).
-        || (isRunner()
-          && resource.data.status == 'done'
-          && changed().hasOnly(['statCounted'])
-          && request.resource.data.statCounted == true
-          && !resource.data.get('statCounted', false)
-          && getAfter(/databases/$(database)/documents/stats/$(uname())).data.get('lastDoneOrder', '') == orderId);
-      allow delete: if isAdmin();
-    }
-
-    match /contacts/{oid} {
-      allow get: if isParticipant(oid);
-      allow list: if isAdmin()
-        || resource.data.get('uid', '') == uname()
-        || resource.data.get('courierUid', '') == uname();
-      
-      allow create: if signedIn()
-        && ((orderOf(oid).uid == uname()
-             && request.resource.data.uid == uname()
-             && request.resource.data.get('courierUid', '') == ''
-             && request.resource.data.get('pin', '') == '')
-            || (orderOf(oid).get('runner', null) != null
-                && orderOf(oid).runner.uid == uname()
-                && request.resource.data.courierUid == uname()
-                && request.resource.data.get('uid', orderOf(oid).uid) == orderOf(oid).uid));
-      allow update: if isAdmin()
-        
-        || (signedIn()
-          && request.resource.data.get('courierUid', '') == uname()
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['courierUid', 'courierName', 'courierPhone', 'bank',
-                         'account', 'accName', 'pin'])
-          && orderOf(oid).get('runner', null) != null
-          && orderOf(oid).runner.uid == uname()
-          && (request.resource.data.get('pin', '') == '' || request.resource.data.pin.matches('^[0-9]{6}$')))
-        
-        || (signedIn()
-          && request.resource.data.get('courierUid', '') == ''
-          && (resource.data.get('courierUid', '') == uname()
-              || orderOf(oid).uid == uname())
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['courierUid', 'courierName', 'courierPhone', 'bank',
-                         'account', 'accName', 'pin']));
-      allow delete: if isAdmin()
-        || (signedIn() && orderOf(oid).uid == uname());
-    }
-
-    match /private/{uid} {
-      allow get: if isSelf(uid) || isAdmin();
-      allow list: if isAdmin();
-      allow create: if isSelf(uid)
-        && request.resource.data.keys().hasOnly(['matric', 'idPhoto'])
-        && (!('matric' in request.resource.data) || (request.resource.data.matric is string && request.resource.data.matric.size() <= 32))
-        && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000);
-      allow update: if isAdmin() || (isSelf(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matric', 'idPhoto'])
-        && (!('matric' in request.resource.data) || (request.resource.data.matric is string && request.resource.data.matric.size() <= 32))
-        && (!('idPhoto' in request.resource.data) || request.resource.data.idPhoto.size() <= 130000));
-      allow delete: if isSelf(uid) || isAdmin();
-    }
-
-    match /stats/{uid} {
-      // A delivery is counted only against a real finished order of this
-      // courier that has not been counted yet; the order is flagged
-      // statCounted in the same batch (see the orders rules).
-      function countsDone(oid) {
-        let o = get(/databases/$(database)/documents/orders/$(oid)).data;
-        return o.get('runner', {}).get('uid', '') == uid
-          && o.status == 'done'
-          && !o.get('statCounted', false)
-          && getAfter(/databases/$(database)/documents/orders/$(oid)).data.get('statCounted', false) == true;
+      // Joining a crew: adds exactly yourself, with a crew role.
+      function joining(members) {
+        return members.size() == resource.data.members.size() + 1
+          && members.size() <= 12
+          && memberUids(resource.data.members).hasAll(memberUids(members))
+          && uname() in memberUids(members)
+          && !(uname() in memberUids(resource.data.members))
+          && members[members.size() - 1].role in ['Lead', 'Builder', 'Researcher', 'Designer', 'Storyteller'];
       }
-      allow get, list: if signedIn();
-      allow create: if signedIn()
-        && ((uid == uname()
-             && request.resource.data.keys().hasOnly(['name', 'done', 'weekKey', 'weekDone', 'lastDoneOrder'])
-             && request.resource.data.get('done', 0) == 1
-             && request.resource.data.get('weekDone', 1) == 1
-             && request.resource.data.get('lastDoneOrder', '') != ''
-             && countsDone(request.resource.data.lastDoneOrder))
-            || (request.resource.data.get('ratingCount', 0) == 1
-                && request.resource.data.get('lastRatedOrder', '') != ''
-                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.get('ratingSum', 0)))
-            || (request.resource.data.get('cRatingCount', 0) == 1
-                && request.resource.data.get('cLastRatedOrder', '') != ''
-                && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.get('cRatingSum', 0))));
-      allow update: if signedIn()
-        && (((uid == uname()
-             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'name', 'weekKey', 'weekDone', 'lastDoneOrder'])
-             && request.resource.data.done == resource.data.get('done', 0) + 1
-             && request.resource.data.get('lastDoneOrder', '') != ''
-             && countsDone(request.resource.data.lastDoneOrder)
-             && request.resource.data.weekKey is string
-             && request.resource.data.weekKey.matches('^\\d{4}-W\\d{2}$')
-             && request.resource.data.weekDone is int
-             && request.resource.data.weekDone >= 1 && request.resource.data.weekDone <= 10000
-             && (request.resource.data.weekKey == resource.data.get('weekKey', '')
-                 ? request.resource.data.weekDone == resource.data.get('weekDone', 0) + 1
-                 : request.resource.data.weekDone == 1))
-            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'lastRatedOrder', 'name'])
-                && request.resource.data.ratingCount == resource.data.get('ratingCount', 0) + 1
-                && request.resource.data.ratingSum - resource.data.get('ratingSum', 0) >= 1
-                && request.resource.data.ratingSum - resource.data.get('ratingSum', 0) <= 5
-                && request.resource.data.lastRatedOrder != resource.data.get('lastRatedOrder', '')
-                && ratedOrder(request.resource.data.lastRatedOrder, uid, request.resource.data.ratingSum - resource.data.get('ratingSum', 0)))
-            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cRatingSum', 'cRatingCount', 'cLastRatedOrder', 'name'])
-                && request.resource.data.cRatingCount == resource.data.get('cRatingCount', 0) + 1
-                && request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0) >= 1
-                && request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0) <= 5
-                && request.resource.data.cLastRatedOrder != resource.data.get('cLastRatedOrder', '')
-                && ratedCustomerOrder(request.resource.data.cLastRatedOrder, uid, request.resource.data.cRatingSum - resource.data.get('cRatingSum', 0)))));
-      allow delete: if isSelf(uid) || isAdmin();
+      // Leaving a crew: removes exactly yourself (the owner cannot leave).
+      function leaving(members) {
+        return members.size() == resource.data.members.size() - 1
+          && memberUids(members).hasAll(memberUids(request.resource.data.members))
+          && uname() in memberUids(resource.data.members)
+          && !(uname() in memberUids(members))
+          && resource.data.owner != uname();
+      }
+
+      allow update: if isAdmin() || (signedIn()
+        && get(/databases/$(database)/documents/users/$(uname())).data.get('suspended', false) == false
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.title is string && request.resource.data.title.size() <= 80
+        && request.resource.data.category is string && request.resource.data.category.size() <= 40
+        && validCrew(request.resource.data.members)
+        && validTasks(request.resource.data.tasks)
+        && (
+          // Owner edits the space.
+          (resource.data.owner == uname()
+            && changed().hasOnly(['title', 'problem', 'desc', 'status', 'skillsNeeded', 'tasks',
+                                  'likes', 'checkins', 'members', 'rolesOpen', 'updatedAt', 'showcasedAt'])
+            && request.resource.data.get('desc', '').size() <= 2000
+            && request.resource.data.get('problem', '').size() <= 600
+            && request.resource.data.get('skillsNeeded', []).size() <= 12
+            && request.resource.data.get('likes', []).size() <= 10000)
+          // A crew member ticks milestones and does the weekly check-in.
+          || (isMember(id)
+            && changed().hasOnly(['tasks', 'checkins', 'updatedAt'])
+            && request.resource.data.checkins is map
+            && request.resource.data.checkins.size() <= 20)
+          // Anyone signed in can like.
+          || (changed().hasOnly(['likes'])
+            && request.resource.data.likes.size() <= 10000
+            && ((request.resource.data.likes.hasAll(resource.data.get('likes', []))
+                 && uname() in request.resource.data.likes
+                 && !(uname() in resource.data.get('likes', []))
+                 && request.resource.data.likes.size() == resource.data.get('likes', []).size() + 1)
+              || (resource.data.get('likes', []).hasAll(request.resource.data.likes)
+                 && !(uname() in request.resource.data.likes)
+                 && uname() in resource.data.get('likes', [])
+                 && request.resource.data.likes.size() == resource.data.get('likes', []).size() - 1)))
+          // Anyone can join a crew, or leave one.
+          || (changed().hasOnly(['members', 'updatedAt']) && joining(request.resource.data.members))
+          || (changed().hasOnly(['members', 'updatedAt']) && leaving(request.resource.data.members))
+        ));
+
+      allow delete: if isAdmin() || (signedIn() && resource.data.owner == uname());
     }
 
+    // A study circle = course group with a chat. No milestones, no payments.
+    match /circles/{id} {
+      function cMembers() {
+        return request.resource.data.members;
+      }
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 100;
+
+      allow create: if signedIn()
+        && request.resource.data.id == id
+        && request.resource.data.owner == uname()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80
+        && request.resource.data.get('desc', '').size() <= 2000
+        && request.resource.data.get('subject', '').size() <= 80
+        && cMembers() is list && cMembers().size() == 1
+        && cMembers()[0].uid == uname()
+        && exists(/databases/$(database)/documents/users/$(uname()));
+
+      allow update: if isAdmin() || (signedIn()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.name is string
+        && ((resource.data.owner == uname()
+              && changed().hasOnly(['name', 'desc', 'subject', 'members', 'updatedAt'])
+              && request.resource.data.name.size() <= 80
+              && request.resource.data.get('desc', '').size() <= 2000)
+            || (changed().hasOnly(['members', 'updatedAt'])
+              && ((request.resource.data.members.size() == resource.data.members.size() + 1
+                   && memberUids(resource.data.members).hasAll(memberUids(request.resource.data.members))
+                   && uname() in memberUids(request.resource.data.members)
+                   && !(uname() in memberUids(resource.data.members))
+                   && request.resource.data.members.size() <= 100)
+                || (request.resource.data.members.size() == resource.data.members.size() - 1
+                   && memberUids(request.resource.data.members).hasAll(memberUids(resource.data.members))
+                   && uname() in memberUids(resource.data.members)
+                   && !(uname() in memberUids(request.resource.data.members)))))));
+
+      allow delete: if isAdmin() || (signedIn() && resource.data.owner == uname());
+    }
+
+    /* ---------------- social ---------------- */
     match /friendships/{pairId} {
       allow read: if signedIn() && uname() in resource.data.members;
       allow create: if signedIn()
@@ -469,7 +261,7 @@ service cloud.firestore {
         && request.resource.data.members[0] < request.resource.data.members[1]
         && request.resource.data.fromName.size() <= 80
         && request.resource.data.toName.size() <= 80;
-      // The sender may re-send their own still-pending request (set() on an existing doc is an update).
+      // The sender may re-send their own still-pending request.
       allow update: if (signedIn()
         && resource.data.from == uname()
         && resource.data.status == 'pending'
@@ -482,7 +274,7 @@ service cloud.firestore {
         || (signedIn()
         && resource.data.to == uname()
         && request.resource.data.status == 'accepted'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && changed().hasOnly(['status', 'updatedAt'])
         && request.resource.data.members == resource.data.members
         && request.resource.data.from == resource.data.from
         && request.resource.data.to == resource.data.to);
@@ -498,13 +290,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted';
       allow update: if signedIn()
         && uname() in resource.data.members
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastBy', 'lastId', 'read', 'names', 'members'])
+        && changed().hasOnly(['lastText', 'lastAt', 'lastBy', 'lastId', 'read', 'names', 'members'])
         && request.resource.data.members == resource.data.members
         && request.resource.data.lastText.size() <= 500;
       allow delete: if isAdmin();
       match /messages/{mid} {
-        // pairId is 'a~b' (enforced on dms create), so no thread doc is needed to read.
-        // Reading via get(dms/pairId) failed on a brand-new chat and killed the listener.
+        // pairId is 'a~b' (enforced on create), so no thread doc is needed to read.
         allow read: if signedIn() && uname() in pairId.split('~');
         allow create: if signedIn()
           && request.resource.data.uid == uname()
@@ -514,10 +305,40 @@ service cloud.firestore {
         allow update: if signedIn()
           && uname() != resource.data.uid
           && uname() in get(/databases/$(database)/documents/dms/$(pairId)).data.members
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt', 'seenAt'])
+          && changed().hasOnly(['deliveredAt', 'seenAt'])
           && (!('deliveredAt' in request.resource.data) || request.resource.data.deliveredAt is int)
           && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is int);
       }
+    }
+
+    // Project and circle chats share one messages collection keyed by oid.
+    match /messages/{id} {
+      allow read: if isMember(resource.data.oid) || isAdmin();
+      allow create: if signedIn()
+        && isMember(request.resource.data.oid)
+        && (request.resource.data.uid == uname()
+            || (request.resource.data.uid == 'system'
+                && request.resource.data.oid is string
+                && isMember(request.resource.data.oid)))
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.at is int
+        && !('data' in request.resource.data);
+      allow update: if signedIn()
+        && uname() != resource.data.uid
+        && isMember(resource.data.oid)
+        && changed().hasOnly(['deliveredAt', 'seenAt'])
+        && (!('deliveredAt' in request.resource.data) || request.resource.data.deliveredAt is int)
+        && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is int);
+      allow delete: if isAdmin();
+    }
+
+    match /lastmsg/{oid} {
+      allow read: if signedIn() && uname() in resource.data.members;
+      allow create, update: if signedIn()
+        && uname() in request.resource.data.members
+        && request.resource.data.members.size() <= 100;
+      allow delete: if isAdmin();
     }
 
     match /presence/{uid} {
@@ -537,11 +358,11 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.uid == uname()
         && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000;
-      
+
       allow update: if (signedIn()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies'])
+        && changed().hasOnly(['replies'])
         && request.resource.data.replies.size() == resource.data.get('replies', []).size() + 1
         && request.resource.data.replies.size() <= 100
         && request.resource.data.replies[request.resource.data.replies.size() - 1].uid == uname()
@@ -549,7 +370,7 @@ service cloud.firestore {
         || (signedIn()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
+        && changed().hasOnly(['likes'])
         && request.resource.data.likes.size() <= 10000
         && ((request.resource.data.likes.hasAll(resource.data.get('likes', []))
              && uname() in request.resource.data.likes
@@ -562,32 +383,7 @@ service cloud.firestore {
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == uname());
     }
 
-    match /settled/{id} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
-    }
-
-    match /lastmsg/{oid} {
-      allow read: if signedIn() && uname() in resource.data.members;
-      allow create, update: if signedIn() && uname() in request.resource.data.members;
-      allow delete: if isAdmin();
-    }
-
-    match /messages/{id} {
-      allow read: if isParticipant(resource.data.oid);
-      allow create: if isParticipant(request.resource.data.oid)
-        && (request.resource.data.uid == uname() || request.resource.data.uid == 'system')
-        && (!('text' in request.resource.data) || request.resource.data.text.size() <= 4000)
-        && (!('data' in request.resource.data) || request.resource.data.data.size() <= 1000000);
-      allow update: if signedIn()
-        && uname() != resource.data.uid
-        && isParticipant(resource.data.oid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredAt', 'seenAt'])
-        && (!('deliveredAt' in request.resource.data) || request.resource.data.deliveredAt is int)
-        && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is int);
-      
-    }
-
+    /* ---------------- admin / support ---------------- */
     match /audit/{id} {
       allow read: if isAdmin();
       allow create: if isAdmin() && request.resource.data.by == uname();
@@ -595,11 +391,21 @@ service cloud.firestore {
     }
 
     match /recovery/{uid} {
+      // Readable so a signed-out person can reset with their code.
       allow get: if true;
       allow create, update: if isSelf(uid)
         && request.resource.data.iv is string && request.resource.data.iv.size() <= 100
         && request.resource.data.data is string && request.resource.data.data.size() <= 4000
         && request.resource.data.updatedAt is int;
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
+    match /private/{uid} {
+      allow get: if isSelf(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() || (isSelf(uid)
+        && changed().hasOnly(['notes'])
+        && (!('notes' in request.resource.data) || request.resource.data.notes.size() <= 2000));
       allow delete: if isSelf(uid) || isAdmin();
     }
 

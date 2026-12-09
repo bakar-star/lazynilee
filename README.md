@@ -1,29 +1,51 @@
-# NileDash
+# NileForge
 
-Static campus-task web app backed by Firebase Auth + Cloud Firestore.
+**Forge ideas into projects. Find your crew.**
+
+A campus app where students turn ideas into real projects — with a crew, roles,
+milestones and a team chat in one space — and where they can discover, remix and
+study together. No payments anywhere: no orders, no fees, no settlements.
+
+Static site backed by Firebase Auth + Cloud Firestore.
 Deployed on Firebase Hosting (primary) and GitHub Pages (mirror).
+
+## What it does
+
+| Piece | What it is |
+| --- | --- |
+| **Forge Spaces** | A project space: title, the problem, what you're building, category, status, crew, milestones and a team chat. |
+| **Crew roles** | Lead, Builder, Researcher, Designer, Storyteller. Each role is a seat; open seats are shown so you know what's missing. |
+| **Progress** | Milestones are ticked by the crew; the card shows a % bar and "n of m milestones". |
+| **Weekly check-in** | A crew member taps "Weekly check-in"; the space shows how many members checked in this week. |
+| **Idea Remix** | Fork any idea into your own space with credit — the lineage ("Remixed from X by Y") is public on both cards. |
+| **Skill Match** | You list skills; every card tells you "You match N skills" against what the project needs. |
+| **Study Circles** | Course groups for revision, past questions and resources — a space with a chat, separate from build projects. |
+| **Showcase** | Status flows Idea → Building → Showcase → Shipped; the showcase is the campus wall of finished work. |
+| **Social** | Campus feed (posts + questions with replies and likes), friends, direct messages with read receipts, presence. |
 
 ## Repository layout
 
 ```
-firebase.json        hosting (public/) + rules wiring — deploy config
-.firebaserc          default Firebase project (lazy-nile)
-rules/firestore.rules  Firestore security rules (status-machine orders)
-public/              everything the browser loads (hosting root)
-  index.html           the app
-  admin.html           admin page (settlements, verification, promos)
-  404.html             GitHub Pages deep-link shim (?p= restore)
-  manifest.webmanifest PWA manifest
-  sw.js                service worker (app-shell cache)
-  js/core.js           shared data/auth/helpers layer
-  js/icons.js          icon set
+firebase.json          hosting (public/) + rules wiring — deploy config
+.firebaserc            default Firebase project (lazy-nile)
+rules/firestore.rules  Firestore security rules (projects, circles, social)
+public/                everything the browser loads (hosting root)
+  index.html             the app: views, router, nav, tabbar, chat overlays
+  admin.html             admin console (projects, circles, people, reports)
+  404.html               GitHub Pages deep-link shim (?p= restore)
+  manifest.webmanifest   PWA manifest
+  sw.js                  service worker (app-shell cache)
+  js/core.js             shared data/auth/social/forge layer
+  js/icons.js            icon set
+  js/motion.js           scroll-reveal motion layer
   js/firebase-config.js  Firebase project config
-  css/styles.css       all styles
-  icons/               app icons + favicon
+  css/styles.css         all styles (teal/amber theme, light + dark)
+  icons/                 app icons + favicon
+smoke.js               headless smoke test (jsdom, localStorage mode)
 ```
 
-GitHub Pages: set **Settings → Pages → Source** to `main` branch, **`/public`
-folder** (one-time setting) so deep links like `/chat/<id>` resolve via the
+GitHub Pages: set **Settings → Pages → Source** to the default branch,
+**`/public` folder**, so deep links like `/project/<id>` resolve through the
 `404.html` shim. Firebase Hosting needs no setting — `firebase.json` points
 `hosting.public` at `public/` and rewrites `**` to `/index.html`.
 
@@ -32,15 +54,15 @@ folder** (one-time setting) so deep links like `/chat/<id>` resolve via the
 In the Firebase Console for project `lazy-nile`:
 
 1. **Firestore Database** created.
-2. **Authentication → Sign-in method → Email/Password enabled** — the app signs users in as
-   `<username>@lazynile.app`.
-3. **Authentication → Settings → Authorized domains** includes `bakar-star.github.io`
-   (and `localhost` for local dev).
-4. **Security rules published** — see below. The repo file alone changes nothing live.
+2. **Authentication → Sign-in method → Email/Password enabled** — the app signs
+   users in as `<username>@lazynile.app`.
+3. **Authentication → Settings → Authorized domains** includes
+   `bakar-star.github.io` (and `localhost` for local dev).
+4. **Security rules published** — the repo file alone changes nothing live.
 
 ## Firestore rules
 
-`rules/firestore.rules` (drafted from the app's actual queries/writes) + `firebase.json`.
+`rules/firestore.rules` is written from the app's actual queries and writes.
 Deploy either way:
 
 ```sh
@@ -50,85 +72,60 @@ firebase use lazy-nile
 firebase deploy --only firestore:rules
 ```
 
-…or paste the contents of `rules/firestore.rules` into
-**Firestore Database → Rules → Publish**. Publishing takes effect immediately —
-test signup/login/order/chat with a throwaway account right after.
+…or paste the file into **Firestore Database → Rules → Publish**. Publishing
+takes effect immediately — test signup, creating a project, joining a crew and
+chatting with a throwaway account right after.
 
-The rules enforce: own-profile-only user writes (no self-promotion to admin/
-verified/suspended flags), admin-only settings/settlements/audit reads,
-participant-only chat + contacts, and order updates limited to operational fields
-with the 40% cut immutable after delivery.
+What the rules enforce:
 
-**Privacy:** order documents are readable by every signed-in user (the board),
-so they never contain secrets — courier phone/bank details
-live in the participants-only `contacts/{orderId}` record. The customer's "I received it" tap completes an order (the courier can close it
-only 12 hours after buying). Deliveries are counted in `stats/` only against a real,
-finished, not-yet-counted order. Public profile fields (name, bio, avatar) live in
-`profiles/`; phone, matric and ID photo never do. Order writes follow a
-status machine (actor + from→to status + allowed fields per transition), promo
-codes are validated against `settings/main` at creation, and text/photo inputs
-are size-bounded. Deploy rules and hosting together (`firebase deploy`) so the
-app code and rules land in the same window.
+- own-profile writes only (no self-promotion to `admin`), phone numbers stay in
+  `users/` and are never listed;
+- `projects`: the owner edits the space; crew members may only tick milestones
+  and check in; any signed-in user may like, join or leave a crew (only ever
+  themselves, one seat at a time, with a valid crew role);
+- `circles`: the owner edits, anyone may join or leave;
+- `messages` (project/circle chat): member-only read and write, text ≤ 2000;
+- `friendships` / `dms`: accepted-friendship gate, receipt-only updates;
+- support and audit: admin-only, except your own support messages.
 
-## PWA
+## Collections
 
-Installable via `manifest.webmanifest` + `sw.js` (registered from `public/js/core.js`).
-Display mode is `standalone` (with `display_override` preferring it): the installed
-app fills the screen with no browser chrome, while the system status/notification
-bar (top) and navigation bar (bottom) remain visible — the app's own header/tab bar
-stay sticky/fixed as usual. (`display: fullscreen` would hide the system bars in
-immersive mode; change `display`/`display_override` in the manifest if you ever
-want that instead.) `viewport-fit=cover` + `env(safe-area-inset-*)` padding keep
-content clear of notches and system bars.
-The service worker precaches the app shell, uses network-first for navigations and
-stale-while-revalidate for same-origin assets, and never intercepts Firestore/Auth
-traffic. Icons live in `icons/` (192/512, maskable, Apple touch, SVG favicon).
-If you change the precache list or strategy, bump `CACHE_VERSION` in `sw.js`.
+`users`, `profiles`, `uids`, `admins`, `settings`, `projects`, `circles`,
+`posts`, `friendships`, `dms` (+ `messages` subcollection), `messages`,
+`lastmsg`, `presence`, `support`, `audit`, `recovery`, `private`.
 
-Note: browser notifications still only fire while the app is open — there is no
-push backend (no FCM/server), so "couriers are being notified" means in-app only.
+Retired from the previous build: `orders`, `settled`, `stats`, `contacts`.
+Old order documents are inert — nothing reads them any more, and no rule grants
+access to them, so they can be deleted from the console whenever you like.
 
-## Features (feature batch)
+## Local development
 
-- **Notification inbox** (`#inbox`, bell in the header with unread badge):
-  events are derived client-side from live order data (`deriveNotifs` in
-  `public/js/core.js`) — acceptances, price confirmations, "item bought", deliveries,
-  report updates, settlement due, urgent tasks waiting on your pickup
-  spots. Read state is per-browser. No extra collection or server needed.
-- **Board search & filters**: text search (item/spot/name/room/notes),
-  minimum fee, and sort (best route / fee high→low / fee low→high / newest)
-  on the courier board.
-- **Payout account on profile**: bank/account saved to the user doc at
-  signup-accept time and editable on the Account page (was browser-local only).
-- **Privacy self-service** (Account page): "Download my data" exports profile
-  (password hash/salt stripped), orders, posts and your chat messages as JSON.
-  "Delete my account" cancels your open tasks, deletes the profile and the
-  Auth user. Publish the updated `rules/firestore.rules` for the delete to be allowed.
-- **Location sharing (lite)**: "Share my location" chip in chat shows an
-  OpenStreetMap embed and drops a Google Maps link into the chat. Nothing is
-  stored. (A live moving map would need a presence backend — later.)
-- **Group tasks (lite)**: requesters can open a task for sharing;
-  friends tap **Join group** on the board and the fee is split equally
-  (shown on the card; each person pays their share directly to the courier).
-  A "Share invite" button copies a WhatsApp-ready message.
-- **Popular items (lite)**: the request form suggests your most-ordered
-  items (derived from real orders) — tap to fill the item in. Couriers don't
-  manage menus; this is the demand-driven version.
-- **Referral codes + promo codes (lite)**: every account has an invite link
-  (`?ref=<username>`, captured at signup; count on the Account page). Admins
-  create percentage-off promo codes in `admin.html` (max uses / expiry);
-  customers apply them on the request form. The discount comes off the
-  customer's fee; the courier still earns the full fee (platform absorbs it).
+There is no build step. Serve the folder over HTTP (not `file://`, the service
+worker and the router need a real origin):
 
-Note: there is deliberately **no Cloud Functions code** in this repo.
-Functions require the Blaze (pay-as-you-go) plan, and everything the site
-needs works client-side (expiry, release timing and inbox notifications are
-derived from order data). Deploy with plain `firebase deploy` on the free
-plan — publish the updated `rules/firestore.rules` (`firebase deploy --only
-firestore:rules`) so self-service deletion, referral counts and group joins
-are permitted.
+```sh
+python3 -m http.server 8080 --directory public
+```
 
-## TODO (needs a human value)
+Without a Firebase config the app runs in **local mode**: everything (accounts,
+projects, chat, DMs) is stored in `localStorage` under the `nileforge` key, so
+you can try the whole product offline. Add a real config to
+`js/firebase-config.js` to switch to Firestore.
 
-- `SUPPORT_PHONE` in `public/js/core.js` is still the placeholder `2340000000000` — replace
-  with the real NileDash support/WhatsApp number. Every support button uses it.
+Headless check:
+
+```sh
+npm i jsdom --no-save
+node smoke.js
+```
+
+It signs up, creates a project, ticks a milestone, checks in, chats, remixes,
+creates a circle, likes, posts, and walks every view — printing PASS/FAIL.
+
+## Admin
+
+`admin.html` is login-only; admins are created by hand in the Firebase console
+(see `ADMIN_SETUP.md`). The console covers: overview and progress stats,
+Forge Spaces (status changes, deletion), study circles, people (suspend /
+restore), reports, support inbox, the campus announcement banner and the audit
+log. There is no money anywhere in it.
